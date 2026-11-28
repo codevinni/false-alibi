@@ -59,9 +59,9 @@ export type InstalledVoice = CatalogVoice & { identifier: string };
  */
 export const VOICE_CATALOG: CatalogVoice[] = [
   // Voz masculina com timbre adulto, neutro, boa dicção
-  { key: 'ptd-local', gender: 'masculino', pitchOffset: -0.05, rateOffset: 0.05 },
+  { key: 'ptd', gender: 'masculino', pitchOffset: -0.05, rateOffset: 0.05 },
   // Voz feminina com timbre adulto, neutro, boa dicção
-  { key: 'pte-local', gender: 'feminino', pitchOffset: -0.08, rateOffset: 0.05 },
+  { key: 'pte', gender: 'feminino', pitchOffset: -0.08, rateOffset: 0.05 },
 ];
 
 // Variação máxima da impressão digital (derivada do id) em torno do perfil

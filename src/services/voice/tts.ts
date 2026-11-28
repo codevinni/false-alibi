@@ -46,6 +46,21 @@ const sleep = (ms: number): Promise<void> =>
 let cachedVoices: InstalledVoice[] | null = null;
 
 /**
+ * Usa o motor do Google quando ele está instalado
+ * Em alguns aparelhos (ex.: Samsung) o motor padrão é outro, sem as vozes do catálogo
+ */
+async function selectGoogleEngine(): Promise<void> {
+  try {
+    const engines = await Speech.getEngines();
+    if (engines.some(engine => engine.name === GOOGLE_TTS_ENGINE)) {
+      await Speech.setEngine(GOOGLE_TTS_ENGINE);
+    }
+  } catch {
+    // Mantém o motor padrão do aparelho
+  }
+}
+
+/**
  * Vozes do catálogo instaladas no aparelho, na ordem do catálogo
  * Lista vazia significa usar a voz padrão do sistema
  */
@@ -56,6 +71,7 @@ async function getInstalledVoices(): Promise<InstalledVoice[]> {
 
   let deviceVoices: { identifier: string }[];
   try {
+    await selectGoogleEngine();
     deviceVoices = await Speech.getAvailableVoices(LANGUAGE);
   } catch {
     // Sem cache: tenta de novo na próxima fala
@@ -63,9 +79,9 @@ async function getInstalledVoices(): Promise<InstalledVoice[]> {
   }
 
   cachedVoices = VOICE_CATALOG.flatMap(entry => {
-    const installed = deviceVoices.find(voice =>
-      voice.identifier.includes(entry.key),
-    );
+    const installed = VOICE_VARIANTS.map(variant =>
+      deviceVoices.find(voice => voice.identifier.includes(entry.key + variant)),
+    ).find(Boolean);
     return installed ? [{ ...entry, identifier: installed.identifier }] : [];
   });
   return cachedVoices;
