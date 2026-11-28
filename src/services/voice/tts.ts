@@ -3,7 +3,6 @@
 import Speech from '@mhpdev/react-native-speech';
 import { VoiceProfile, VoiceSubject } from '../../types/voice.services.types';
 import { InstalledVoice, VOICE_CATALOG } from './voiceConfig';
-import { inferEmotionalState, planProsody, SentenceProsody } from './voiceEmotion';
 import {
   buildCaseVoiceIdentities,
   buildVoiceIdentity,
@@ -11,6 +10,12 @@ import {
 } from './voiceIdentity';
 
 const LANGUAGE = 'pt-BR';
+
+// Motor de voz do Google: é onde estão as vozes do catálogo
+const GOOGLE_TTS_ENGINE = 'com.google.android.tts';
+
+// Prefere a versão local (funciona sem internet); se faltar, usa a de rede, que tem o mesmo timbre
+const VOICE_VARIANTS = ['-local', '-network'];
 
 // Tempo máximo de espera pelo fim de cada frase, segurança contra travamento
 const BASE_TIMEOUT_MS = 10000;
@@ -41,6 +46,21 @@ const sleep = (ms: number): Promise<void> =>
 let cachedVoices: InstalledVoice[] | null = null;
 
 /**
+ * Usa o motor do Google quando ele está instalado
+ * Em alguns aparelhos (ex.: Samsung) o motor padrão é outro, sem as vozes do catálogo
+ */
+async function selectGoogleEngine(): Promise<void> {
+  try {
+    const engines = await Speech.getEngines();
+    if (engines.some(engine => engine.name === GOOGLE_TTS_ENGINE)) {
+      await Speech.setEngine(GOOGLE_TTS_ENGINE);
+    }
+  } catch {
+    // Mantém o motor padrão do aparelho
+  }
+}
+
+/**
  * Vozes do catálogo instaladas no aparelho, na ordem do catálogo
  * Lista vazia significa usar a voz padrão do sistema
  */
@@ -51,6 +71,7 @@ async function getInstalledVoices(): Promise<InstalledVoice[]> {
 
   let deviceVoices: { identifier: string }[];
   try {
+    await selectGoogleEngine();
     deviceVoices = await Speech.getAvailableVoices(LANGUAGE);
   } catch {
     // Sem cache: tenta de novo na próxima fala
@@ -58,9 +79,9 @@ async function getInstalledVoices(): Promise<InstalledVoice[]> {
   }
 
   cachedVoices = VOICE_CATALOG.flatMap(entry => {
-    const installed = deviceVoices.find(voice =>
-      voice.identifier.includes(entry.key),
-    );
+    const installed = VOICE_VARIANTS.map(variant =>
+      deviceVoices.find(voice => voice.identifier.includes(entry.key + variant)),
+    ).find(Boolean);
     return installed ? [{ ...entry, identifier: installed.identifier }] : [];
   });
   return cachedVoices;
@@ -79,12 +100,6 @@ function cleanText(text: string): string {
 function splitSentences(text: string): string[] {
   const sentences = text.match(/[^.!?…]+[.!?…]*/g) ?? [text];
   return sentences.map(sentence => sentence.trim()).filter(Boolean);
-}
-
-// Divide a frase nas vírgulas, para as hesitações de quem está abalado
-function splitClauses(sentence: string): string[] {
-  const clauses = sentence.match(/[^,]+,?/g) ?? [sentence];
-  return clauses.map(clause => clause.trim()).filter(Boolean);
 }
 
 /**
@@ -177,44 +192,11 @@ function speakSentence(content: string, options: SentenceOptions): Promise<void>
 }
 
 /**
- * Fala uma frase com a prosódia planejada. Se a emoção pede hesitação,
- * divide nas vírgulas com uma pequena pausa entre os trechos
- * Retorna false se a fala foi interrompida no meio
- */
-async function speakWithProsody(
-  sentence: string,
-  prosody: SentenceProsody,
-  voice: string | undefined,
-  run: number,
-): Promise<boolean> {
-  const options: SentenceOptions = {
-    pitch: prosody.pitch,
-    rate: prosody.rate,
-    volume: prosody.volume,
-    voice,
-  };
-  const parts =
-    prosody.commaPauseMs > 0 ? splitClauses(sentence) : [sentence];
-
-  for (let i = 0; i < parts.length; i++) {
-    if (run !== currentRun) {
-      return false;
-    }
-    await speakSentence(parts[i], options);
-    if (i < parts.length - 1) {
-      await sleep(prosody.commaPauseMs);
-    }
-  }
-  return run === currentRun;
-}
-
-/**
- * Fala o texto com a voz única do suspeito, modulada pelo estado emocional
+ * Fala o texto com a voz única do suspeito (tom, velocidade, volume e ritmo)
  * Apenas resolve quando a fala termina ou é interrompida
  */
 export async function speak(text: string, profile: VoiceProfile): Promise<void> {
-  const cleaned = cleanText(text);
-  const sentences = splitSentences(cleaned);
+  const sentences = splitSentences(cleanText(text));
   if (sentences.length === 0) {
     return;
   }
@@ -224,33 +206,21 @@ export async function speak(text: string, profile: VoiceProfile): Promise<void> 
   await Speech.stop();
 
   const identity = await resolveIdentity(profile);
-  // Emoção inferida do texto e da pressão do interrogatório
-  const state = inferEmotionalState(
-    cleaned,
-    profile.personality,
-    profile.pressure,
-  );
-  const plan = planProsody(
-    identity,
-    profile.personality,
-    state,
-    sentences.length,
-    `${profile.id ?? ''}|${cleaned}`,
-  );
+  const options: SentenceOptions = {
+    pitch: identity.pitch,
+    rate: identity.rate,
+    volume: identity.volume,
+    voice: identity.voice,
+  };
 
   for (let i = 0; i < sentences.length; i++) {
-    const finished = await speakWithProsody(
-      sentences[i],
-      plan[i],
-      identity.voice,
-      run,
-    );
-    if (!finished) {
+    if (run !== currentRun) {
       return;
     }
+    await speakSentence(sentences[i], options);
     // Pausa entre frases, mas não depois da última
     if (i < sentences.length - 1) {
-      await sleep(plan[i].pauseAfterMs);
+      await sleep(identity.pauseMs);
     }
   }
 }

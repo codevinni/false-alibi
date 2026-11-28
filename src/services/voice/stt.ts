@@ -1,10 +1,12 @@
 /* Serviço de reconhecimento de fala (voz para texto) */
 
 import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
-import Voice, {
+import type {
   SpeechErrorEvent,
   SpeechResultsEvent,
 } from '@react-native-voice/voice';
+
+type VoiceModule = typeof import('@react-native-voice/voice').default;
 
 const LANGUAGE = 'pt-BR';
 
@@ -40,6 +42,19 @@ let lastPartial = '';
 let stopTimer: ReturnType<typeof setTimeout> | null = null;
 let handlersBound = false;
 let retriesLeft = 0;
+let voiceModule: VoiceModule | null = null;
+
+/**
+ * Carrega a biblioteca só no primeiro uso do microfone
+ * Ela guarda o módulo nativo no momento em que é importada, e em alguns
+ * aparelhos ele ainda não está pronto ao abrir o app (erro "isSpeechAvailable of null")
+ */
+function getVoice(): VoiceModule {
+  if (!voiceModule) {
+    voiceModule = require('@react-native-voice/voice').default as VoiceModule;
+  }
+  return voiceModule;
+}
 
 function delay(ms: number) {
   return new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -48,7 +63,7 @@ function delay(ms: number) {
 // Destrói o SpeechRecognizer, encerra a conexão com o serviço do Android, a próxima escuta começa do zero
 async function releaseRecognizer() {
   try {
-    await Voice.destroy();
+    await voiceModule?.destroy();
   } catch {
   }
 }
@@ -64,7 +79,7 @@ async function startRecognizer(current: PendingListen) {
   }
 
   try {
-    await Voice.start(LANGUAGE);
+    await getVoice().start(LANGUAGE);
   } catch (error) {
     fail(error instanceof Error ? error : new Error(String(error)));
   }
@@ -109,6 +124,7 @@ function bindHandlers() {
     return;
   }
   handlersBound = true;
+  const Voice = getVoice();
 
   Voice.onSpeechPartialResults = (event: SpeechResultsEvent) => {
     lastPartial = event.value?.[0] ?? lastPartial;
@@ -154,7 +170,7 @@ export async function requestPermissions(): Promise<boolean> {
   const result = await PermissionsAndroid.request(permission, {
     title: 'Permissão de microfone',
     message:
-      'O False Alibi precisa do microfone para ouvir suas perguntas aos suspeitos.',
+      'O False Alibi precisa do microfone para ouvir suas perguntas aos suspeitos',
     buttonPositive: 'Permitir',
     buttonNegative: 'Negar',
   });
@@ -162,7 +178,7 @@ export async function requestPermissions(): Promise<boolean> {
 }
 
 /**
- * Escuta o jogador e devolve a transcrição. 
+ * Escuta o jogador e devolve a transcrição
  * Para sozinho quando a pessoa para de falar
  * Retorna string vazia se nada foi reconhecido
  */
@@ -170,14 +186,14 @@ export async function listen(): Promise<string> {
   // Falha se o módulo nativo não está no app instalado
   if (!NativeModules.Voice && !NativeModules.RCTVoice) {
     throw new Error(
-      'Módulo nativo de voz não encontrado. Reinstale o app (npm run android).',
+      'Módulo nativo de voz não encontrado. Reinstale o app (npm run android)',
     );
   }
 
   if (!(await requestPermissions())) {
     throw new Error('Permissão de microfone negada');
   }
-  if (!(await Voice.isAvailable())) {
+  if (!(await getVoice().isAvailable())) {
     throw new Error('Reconhecimento de voz indisponível neste dispositivo');
   }
 
@@ -207,7 +223,7 @@ export async function listen(): Promise<string> {
 // Interrompe a escuta
 export async function stopListening(): Promise<void> {
   try {
-    await Voice.stop();
+    await voiceModule?.stop();
   } catch {
   }
 
