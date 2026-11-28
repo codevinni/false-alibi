@@ -5,7 +5,6 @@ export interface VoiceProfile {
   personality: SuspectPersonality;
   age: number;
   id?: string;                      // Id do suspeito para garantir que ele mantenha a mesma voz única no caso
-  pressure?: number;                // Perguntas já feitas, quanto maior, mais abalado o suspeito soa
 }
 
 // Dados mínimos de um suspeito para reservar a voz dele no caso
@@ -26,7 +25,7 @@ export interface IVoiceService {
   // Reconhecimento de voz
   listen: () => Promise<string>;
 
-  // Útil para interromper o áudio quando necessário
+  // Interrompe o áudio quando necessário
   stopListening: () => Promise<void>;
 
   // Solicita as permissões necessárias do android através dos pop ups nativos
