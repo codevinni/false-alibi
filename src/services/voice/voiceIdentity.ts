@@ -35,11 +35,11 @@ export interface VoiceIdentity {
 // Chave da voz padrão do sistema, compartilhada por todos sem voz do catálogo
 const DEFAULT_VOICE_KEY = '<default>';
 
-export const clamp = (value: number, min: number, max: number): number =>
+const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value));
 
 // Mantém o valor dentro do limite aceito pela biblioteca, com 2 casas decimais
-export function limit(value: number, kind: keyof typeof LIMITS): number {
+function limit(value: number, kind: keyof typeof LIMITS): number {
   const { min, max } = LIMITS[kind];
   return Math.round(clamp(value, min, max) * 100) / 100;
 }
@@ -153,7 +153,7 @@ function separate(identity: VoiceIdentity, others: VoiceIdentity[]): VoiceIdenti
 
 /**
  * Identidades vocais de todos os suspeitos de um caso, distintas entre si
- * Retorna um Map de id do suspeito → identidade
+ * Retorna um Map de id do suspeito -> identidade
  */
 export function buildCaseVoiceIdentities(
   subjects: VoiceSubject[],

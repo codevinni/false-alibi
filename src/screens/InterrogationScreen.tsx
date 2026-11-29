@@ -46,8 +46,7 @@ export default function InterrogationScreen({
   );
 
   // "Ouvir" reproduz a última resposta do suspeito
-  const answerIndex = messages.map(m => m.type).lastIndexOf('resposta');
-  const answer = answerIndex >= 0 ? messages[answerIndex] : undefined;
+  const answer = messages.filter(m => m.type === 'resposta').pop();
 
   // Reserva uma voz distinta para cada suspeito do caso
   const caseSuspects = route?.params?.crimeCase?.suspects ?? mockSuspects;
@@ -136,17 +135,11 @@ export default function InterrogationScreen({
       if (!answer) {
         return;
       }
-      // Quanto mais perguntas antes da resposta, mais pressionado o suspeito
-      const pressure = messages
-        .slice(0, answerIndex)
-        .filter(m => m.type === 'pergunta').length;
-
       await voiceService.speak(answer.content, {
         id: suspect.id,
         gender: suspect.gender,
         personality: suspect.personality,
         age: suspect.age,
-        pressure,
       });
     } catch (error) {
       setNotice({ text: `Erro: ${String(error)}`, isError: true });
