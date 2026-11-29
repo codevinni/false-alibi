@@ -1,0 +1,68 @@
+{
+  "title": "Desaparecimento no Teatro Imperial",
+  "description": "Entre 20h30 e 20h55, minutos antes da estreia de gala no Teatro Imperial, a jovem pianista Lívia Campos desapareceu de seu camarim nos bastidores após receber um bilhete anônimo. Os portões da coxia estavam trancados por dentro e apenas cinco pessoas circularam pelo setor: Marcelo Naves, Juliana Porto, Rafael Costa, Diana Lopes e Otávio Mendes.",
+  "type": "sequestro",
+  "suspects": [
+    {
+      "id": "suspect-1",
+      "name": "Marcelo Naves",
+      "gender": "masculino",
+      "personality": "arrogante",
+      "age": 52,
+      "context": {
+        "alibi": "Estava no palco principal afinando os microfones e revisando a partitura com a orquestra entre 20h25 e 20h55.",
+        "secret": "Sabotou a partitura reserva de um rival na semana anterior por vaidade, mas não deixou o palco. Viu Rafael Costa empurrando um baú de figurinos grande demais pela saída dos fundos às 20h45."
+      },
+      "isGuilty": false
+    },
+    {
+      "id": "suspect-2",
+      "name": "Juliana Porto",
+      "gender": "feminino",
+      "personality": "nervoso",
+      "age": 27,
+      "context": {
+        "alibi": "Ficou na cabine de iluminação no andar superior entre 20h30 e 20h55 testando os refletores junto com Otávio Mendes.",
+        "secret": "Estava com inveja do solo de Lívia e desejou que ela faltasse ao show, mas da cabine de luz viu Rafael Costa entrar no camarim de Lívia às 20h35 carregando um lenço."
+      },
+      "isGuilty": false
+    },
+    {
+      "id": "suspect-3",
+      "name": "Rafael Costa",
+      "gender": "masculino",
+      "personality": "defensivo",
+      "age": 38,
+      "context": {
+        "alibi": "Assegura que passou das 20h30 às 20h55 no depósito do porão catalogando caixas de som sem falar com ninguém.",
+        "secret": "É o verdadeiro culpado. Endividado após perder dinheiro em apostas, enviou o bilhete anônimo, sedou Lívia no camarim às 20h35, escondeu-a dentro de um baú de figurinos e o levou até a van nos fundos às 20h45 para pedir resgate à família dela. Não sabe que Diana Lopes esteve no porão nem que Marcelo e Juliana o viram."
+      },
+      "isGuilty": true
+    },
+    {
+      "id": "suspect-4",
+      "name": "Diana Lopes",
+      "gender": "feminino",
+      "personality": "calmo",
+      "age": 44,
+      "context": {
+        "alibi": "Permaneceu no depósito do porão conferindo cabos de reserva das 20h25 às 20h55.",
+        "secret": "Escondeu ingressos cortesia para revendê-los fora do teatro, mas confirma que o depósito do porão estava completamente vazio e Rafael Costa não apareceu lá em nenhum momento."
+      },
+      "isGuilty": false
+    },
+    {
+      "id": "suspect-5",
+      "name": "Otávio Mendes",
+      "gender": "masculino",
+      "personality": "sarcastico",
+      "age": 61,
+      "context": {
+        "alibi": "Trabalhou na cabine de iluminação com Juliana Porto entre 20h30 e 20h55 ajustando os refletores do palco.",
+        "secret": "Costuma beber escondido antes dos espetáculos, mas confirma que Juliana não saiu da cabine e também percebeu o baú de figurinos sumindo do corredor dos camarins às 20h45."
+      },
+      "isGuilty": false
+    }
+  ],
+  "summarySolution": "Rafael Costa sequestrou Lívia Campos às 20h35 e a retirou do teatro dentro de um baú de figurinos às 20h45. Seu álibi de estar no depósito do porão é desmentido por Diana Lopes (que estava no porão e não o viu), por Juliana Porto (que o viu entrar no camarim às 20h35) e por Marcelo Naves (que o viu empurrando o baú às 20h45)."
+}
