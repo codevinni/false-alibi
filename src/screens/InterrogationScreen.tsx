@@ -6,6 +6,7 @@ import {
   TouchableOpacity, 
   View, 
 } from 'react-native';
+import { useGame } from '../context/GameContext';
 import { mockSuspects } from '../mocks';
 import { ScreenProps, useNavigation, useRoute } from '../navigation';
 import { audioService, useSoundHandler } from '../services/audio';
@@ -14,14 +15,16 @@ import { voiceService } from '../services/voice';
 import { Message } from '../types/interrogation.types';
 import ScreenBackground from '../components/ScreenBackground';
 import SuspectAvatar from '../components/SuspectAvatar';
+import TokenCounter from '../components/TokenCounter';
 
 /**
  * Status da voz
  * idle = parado, ninguém está falando
- * recording = jogador falando 
+ * recording = jogador falando
+ * waiting = pergunta enviada, aguardando a resposta do suspeito
  * playing = suspeito falando
  */
-type VoiceStatus = 'idle' | 'recording' | 'playing';
+type VoiceStatus = 'idle' | 'recording' | 'waiting' | 'playing';
 
 // Aviso de erro
 type Notice = { text: string; isError: boolean } | null;
@@ -35,6 +38,10 @@ export default function InterrogationScreen({
   const navigation = navProp ?? contextNav;
   const route = routeProp ?? contextRoute;
   const withSound = useSoundHandler();
+  const { availableTokens, askSuspect } = useGame();
+
+  // Sem tokens, o jogador não pode fazer novas perguntas
+  const outOfTokens = availableTokens === 0;
 
   const suspect = route?.params?.suspect ?? mockSuspects[0];
   const avatar = useSuspectAvatar(suspect, route?.params?.crimeCase);
@@ -91,10 +98,13 @@ export default function InterrogationScreen({
     };
   }, []);
 
-  // Transcrição da pergunta para texto
+  // Transcreve a pergunta, envia ao suspeito e mostra a resposta
   const handleSpeak = async () => {
     if (status === 'recording') {
       await voiceService.stopListening();
+      return;
+    }
+    if (outOfTokens) {
       return;
     }
 
@@ -104,13 +114,21 @@ export default function InterrogationScreen({
 
     try {
       const text = await voiceService.listen();
-      if (text) {
-        setMessages(prev => [...prev, { type: 'pergunta', content: text }]);
-      } else {
+      if (!text) {
         setNotice({
           text: 'Não consegui ouvir, tente de novo',
           isError: false,
         });
+        return;
+      }
+      setMessages(prev => [...prev, { type: 'pergunta', content: text }]);
+
+      setStatus('waiting');
+      const reply = (await askSuspect(suspect.id, text)).trim();
+      if (reply) {
+        setMessages(prev => [...prev, { type: 'resposta', content: reply }]);
+      } else {
+        setNotice({ text: 'O suspeito não respondeu', isError: false });
       }
     } catch (error) {
       setNotice({ text: `Erro: ${String(error)}`, isError: true });
@@ -158,6 +176,7 @@ export default function InterrogationScreen({
   };
 
   const isRecording = status === 'recording';
+  const isWaiting = status === 'waiting';
   const isPlaying = status === 'playing';
 
   // Mensagem de status do áudio ou gravação no fim da tela
@@ -165,11 +184,19 @@ export default function InterrogationScreen({
     'Toque em "Falar" para perguntar ou em "Ouvir" para escutar o suspeito';
   if (isRecording) {
     statusText = 'Ouvindo você... fale agora';
+  } else if (isWaiting) {
+    statusText = `${suspect.name} está pensando...`;
   } else if (isPlaying) {
     statusText = `${suspect.name} está falando...`;
   } else if (notice) {
     statusText = notice.text;
+  } else if (outOfTokens) {
+    statusText = 'Seus tokens acabaram: não é possível fazer novas perguntas';
   }
+
+  // "Falar" continua ativo durante a gravação para poder parar
+  const speakDisabled =
+    isPlaying || isWaiting || (outOfTokens && !isRecording);
 
   return (
     <ScreenBackground
@@ -177,6 +204,10 @@ export default function InterrogationScreen({
       overlayOpacity={0.1}
       style={styles.container}
     >
+      <View style={styles.topBar}>
+        <TokenCounter />
+      </View>
+
       <View style={styles.contentContainer}>
         <ScrollView
           ref={scrollRef}
@@ -216,9 +247,8 @@ export default function InterrogationScreen({
           <Text
             style={[
               styles.statusText,
-              !isRecording &&
-                !isPlaying &&
-                notice?.isError &&
+              status === 'idle' &&
+                (notice ? notice.isError : outOfTokens) &&
                 styles.statusTextError,
             ]}
           >
@@ -228,9 +258,12 @@ export default function InterrogationScreen({
 
         <View style={styles.actionsColumn}>
           <TouchableOpacity
-            style={[styles.button, isRecording && styles.buttonDisabled]}
+            style={[
+              styles.button,
+              (isRecording || isWaiting) && styles.buttonDisabled,
+            ]}
             {...withSound(handleListen)}
-            disabled={isRecording}
+            disabled={isRecording || isWaiting}
             accessibilityRole="button"
           >
             <Text style={styles.buttonText}>
@@ -239,9 +272,9 @@ export default function InterrogationScreen({
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.button, isPlaying && styles.buttonDisabled]}
+            style={[styles.button, speakDisabled && styles.buttonDisabled]}
             {...withSound(handleSpeak)}
-            disabled={isPlaying}
+            disabled={speakDisabled}
             accessibilityRole="button"
           >
             <Text style={styles.buttonText}>
@@ -270,10 +303,19 @@ const styles = StyleSheet.create({
     backgroundColor: '#121212',
     padding: 16,
   },
+  // HUD de tokens acima do painel, alinhado à direita
+  topBar: {
+    width: '100%',
+    maxWidth: 720,
+    alignItems: 'flex-end',
+    marginBottom: 8,
+  },
   contentContainer: {
     width: '100%',
     maxWidth: 720,
     maxHeight: '100%',
+    // encolhe para caber com o HUD acima
+    flexShrink: 1,
     flexDirection: 'row',
     borderWidth: 1,
     borderColor: '#444444',

@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>False Alibi</title>
+    <meta name="description" content="False Alibi: jogo de detetive para Android em que você interroga suspeitos com perguntas livres, por voz ou texto, respondidas por inteligência artificial.">
+    <link rel="icon" type="image/png" href="../branding/favicon-32.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Special+Elite&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Capa -->
+    <header class="hero">
+        <div class="hero-bg" aria-hidden="true"></div>
+        <div class="hero-content">
+            <p class="stamp">Caso em aberto</p>
+            <img class="hero-logo" src="../src/assets/images/branding/logo.png" alt="False Alibi">
+            <p class="subtitle">Todo suspeito tem um álibi. Só um deles é falso.</p>
+            <p class="hero-text">
+                Um jogo de detetive para Android em que você interroga suspeitos
+                com <strong>perguntas livres</strong>, por voz ou texto, e cada um
+                responde com a própria personalidade, gerada por inteligência artificial.
+            </p>
+            <div class="hero-actions">
+                <a class="btn btn-primary" href="https://github.com/codevinni/false-alibi" target="_blank" rel="noopener">Ver o jogo no GitHub</a>
+                <a class="btn" href="#gameplay">Ver gameplay</a>
+            </div>
+        </div>
+
+        <a href="#sobre" class="scroll-down" aria-label="Rolar para baixo para ver mais">
+            <span class="scroll-text">Investigar</span>
+            <span class="scroll-arrow">↓</span>
+        </a>
+    </header>
+
+    <section class="section" id="sobre">
+        <div class="section-content split">
+            <div class="split-text">
+                <h2>O que é False Alibi?</h2>
+                <p>
+                    Um crime acabou de acontecer, e você é o detetive responsável.
+                    Cada partida traz um caso novo, criado por IA, com vítima, cena do crime,
+                    suspeitos, álibis, segredos e um único culpado.
+                </p>
+                <p>
+                    Não há falas prontas nem perguntas de múltipla escolha: você pergunta
+                    o que quiser, do jeito que quiser. Os suspeitos respondem de acordo com
+                    o que sabem e com quem são. Alguns colaboram, outros se irritam, e um
+                    deles está mentindo.
+                </p>
+                <p class="note">Descubra quem é antes que o tempo acabe.</p>
+            </div>
+            <div class="split-image">
+                <img class="detective" src="../src/assets/images/characters/detective.png" alt="Detetive do False Alibi">
+            </div>
+        </div>
+    </section>
+
+    <section class="section section-alt" id="como-funciona">
+        <div class="section-content">
+            <h2>Como funciona?</h2>
+            <div class="steps">
+                <article class="step">
+                    <span class="step-number">01</span>
+                    <h3>Receba o caso</h3>
+                    <p>Leia o relatório do crime: o que aconteceu, onde e quem estava por perto.</p>
+                </article>
+                <article class="step">
+                    <span class="step-number">02</span>
+                    <h3>Interrogue</h3>
+                    <p>Escolha um suspeito e faça perguntas livres, falando ou digitando.</p>
+                </article>
+                <article class="step">
+                    <span class="step-number">03</span>
+                    <h3>Investigue</h3>
+                    <p>Compare depoimentos e encontre as contradições. Cada pergunta consome seu tempo.</p>
+                </article>
+                <article class="step">
+                    <span class="step-number">04</span>
+                    <h3>Acuse</h3>
+                    <p>Aponte o culpado a qualquer momento. Acerte e veja a solução com as pistas principais.</p>
+                </article>
+            </div>
+        </div>
+    </section>
+
+    <section class="section" id="suspeitos">
+        <div class="section-content">
+            <h2>Os suspeitos</h2>
+            <p class="lead">
+                Cada suspeito tem rosto, personalidade e voz próprios.
+                Calmos, nervosos ou arrogantes, nenhum fala igual ao outro.
+            </p>
+            <!-- 5 suspeitos sendo o padrão, o script no fim da página sorteia outros a cada carregamento -->
+            <div class="board">
+                <figure class="polaroid">
+                    <img src="../src/assets/images/avatars/avatar_f_adulto_1.png" alt="Suspeita adulta">
+                    <figcaption>Suspeito 1</figcaption>
+                </figure>
+                <figure class="polaroid">
+                    <img src="../src/assets/images/avatars/avatar_m_idoso_2.png" alt="Suspeito idoso">
+                    <figcaption>Suspeito 2</figcaption>
+                </figure>
+                <figure class="polaroid">
+                    <img src="../src/assets/images/avatars/avatar_f_jovem_2.png" alt="Suspeita jovem">
+                    <figcaption>Suspeito 3</figcaption>
+                </figure>
+                <figure class="polaroid">
+                    <img src="../src/assets/images/avatars/avatar_m_adulto_3.png" alt="Suspeito adulto">
+                    <figcaption>Suspeito 4</figcaption>
+                </figure>
+                <figure class="polaroid">
+                    <img src="../src/assets/images/avatars/avatar_f_idoso_1.png" alt="Suspeita idosa">
+                    <figcaption>Suspeito 5</figcaption>
+                </figure>
+            </div>
+        </div>
+    </section>
+
+    <section class="section section-alt section-room" id="recursos">
+        <div class="section-content">
+            <h2>Recursos</h2>
+            <div class="features">
+                <article class="feature">
+                    <h3>Interrogatório livre</h3>
+                    <p>Pergunte qualquer coisa. As respostas são geradas pelo Gemini, coerentes com o que cada suspeito sabe.</p>
+                </article>
+                <article class="feature">
+                    <h3>Fale com os suspeitos</h3>
+                    <p>Faça as perguntas em voz alta: o jogo transcreve sua fala para texto.</p>
+                </article>
+                <article class="feature">
+                    <h3>Uma voz para cada suspeito</h3>
+                    <p>As respostas aparecem em balões e são faladas com tom e ritmo próprios de cada personagem.</p>
+                </article>
+                <article class="feature">
+                    <h3>Contra o relógio</h3>
+                    <p>Seu tempo diminui conforme o tamanho das perguntas e respostas. Pergunte com estratégia.</p>
+                </article>
+                <article class="feature">
+                    <h3>Casos sempre novos</h3>
+                    <p>Assassinatos, roubos e sequestros, cada um com suspeitos e culpado diferentes.</p>
+                </article>
+                <article class="feature">
+                    <h3>Continue de onde parou</h3>
+                    <p>O jogo salva cada passo. Feche o app e volte à investigação quando quiser.</p>
+                </article>
+            </div>
+        </div>
+    </section>
+
+    <section class="section" id="cenas">
+        <div class="section-content">
+            <h2>Casos criminais</h2>
+            <div class="scenes">
+                <figure class="scene">
+                    <img src="../src/assets/images/scenes/scene_assassinato.jpg" alt="Cena de assassinato">
+                    <figcaption>Assassinato</figcaption>
+                </figure>
+                <figure class="scene">
+                    <img src="../src/assets/images/scenes/scene_roubo_banco.jpg" alt="Cena de roubo a banco">
+                    <figcaption>Roubo a banco</figcaption>
+                </figure>
+                <figure class="scene">
+                    <img src="../src/assets/images/scenes/scene_sequestro.jpg" alt="Cena de sequestro">
+                    <figcaption>Sequestro</figcaption>
+                </figure>
+                <figure class="scene">
+                    <img src="../src/assets/images/scenes/scene_mansion_gallery.jpg" alt="Galeria da mansão após o roubo">
+                    <figcaption>Galeria da mansão</figcaption>
+                </figure>
+            </div>
+        </div>
+    </section>
+
+    <!-- Trocar o <div class="video-placeholder"> pelo iframe do YouTube:
+        <iframe src="https://www.youtube.com/embed/ID_DO_VIDEO" title="False Alibi Gameplay"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowfullscreen>
+        </iframe>
+    -->
+    <section class="section" id="gameplay">
+        <div class="section-content">
+            <h2>Gameplay</h2>
+            <div class="video-container">
+                <div class="video-placeholder">Vídeo em breve</div>
+            </div>
+        </div>
+    </section>
+
+    <section class="section section-alt" id="equipe">
+        <div class="section-content">
+            <h2>Equipe</h2>
+            <div class="team">
+                <a href="https://github.com/codevinni" target="_blank" rel="noopener" class="member">
+                    <img class="avatar" src="images/team/codevinni.jpg" alt="codevinni">
+                    <h3>Vinícius Daniel</h3>
+                    <span class="username">@codevinni</span>
+                </a>
+                <a href="https://github.com/hugovrp" target="_blank" rel="noopener" class="member">
+                    <img class="avatar" src="images/team/hugovrp.png" alt="hugovrp">
+                    <h3>Hugo Rodrigues</h3>
+                    <span class="username">@hugovrp</span>
+                </a>
+                <a href="https://github.com/pedrocota" target="_blank" rel="noopener" class="member">
+                    <img class="avatar" src="images/team/pedrocota.png" alt="pedrocota">
+                    <h3>Pedro Cota</h3>
+                    <span class="username">@pedrocota</span>
+                </a>
+                <a href="https://github.com/tainararcs" target="_blank" rel="noopener" class="member">
+                    <img class="avatar" src="images/team/tainararcs.png" alt="tainararcs">
+                    <h3>Tainara Carvalho</h3>
+                    <span class="username">@tainararcs</span>
+                </a>
+            </div>
+        </div>
+    </section>
+
+    <footer>
+        <img src="../src/assets/images/branding/logo.png" alt="False Alibi" class="footer-logo">
+        <p>Jogo de detetive para Android · React Native + Gemini</p>
+        <p class="footer-small">IF Sudeste MG, Campus Barbacena · Programação para Dispositivos Móveis e Sem Fio · 2026</p>
+    </footer>
+
+    <script>
+        // Sorteia 5 dos 18 avatares do jogo (gênero x idade x 3 variações) a cada carregamento
+        (function () {
+            var AVATARS = '../src/assets/images/avatars/';
+            var genders = { f: 'Suspeita', m: 'Suspeito' };
+            var ages = { jovem: 'jovem', adulto: 'adulta', idoso: 'idosa' };
+            var pool = [];
+
+            Object.keys(genders).forEach(function (g) {
+                Object.keys(ages).forEach(function (age) {
+                    [1, 2, 3].forEach(function (n) {
+                        pool.push({ g: g, age: age, file: 'avatar_' + g + '_' + age + '_' + n + '.png' });
+                    });
+                });
+            });
+
+            // Embaralha (Fisher-Yates)
+            for (var i = pool.length - 1; i > 0; i--) {
+                var j = Math.floor(Math.random() * (i + 1));
+                var tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+            }
+
+            document.querySelectorAll('.board .polaroid img').forEach(function (img, i) {
+                var a = pool[i];
+                var ageText = a.g === 'm' ? a.age : ages[a.age];
+                img.src = AVATARS + a.file;
+                img.alt = genders[a.g] + ' ' + ageText;
+            });
+        })();
+    </script>
+</body>
+</html>

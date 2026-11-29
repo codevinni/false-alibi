@@ -14,6 +14,7 @@ import { useSoundHandler } from '../services/audio';
 import { useCaseAvatars, useStaticImage } from '../services/media';
 import ScreenBackground from '../components/ScreenBackground';
 import SuspectAvatar from '../components/SuspectAvatar';
+import TokenCounter from '../components/TokenCounter';
 import { Suspect } from '../types';
 
 // Margem lateral da tela (deve bater com paddingHorizontal do container)
@@ -94,13 +95,17 @@ export default function SuspectsScreen({
       <View style={styles.headerContainer}>
         <Text style={styles.title}>Quadro de Suspeitos</Text>
 
-        <TouchableOpacity
-          style={styles.reviewButton}
-          {...withSound(() => setIsReviewModalVisible(true))}
-          accessibilityRole="button"
-        >
-          <Text style={styles.buttonText}>Revisar caso</Text>
-        </TouchableOpacity>
+        <View style={styles.headerActions}>
+          <TokenCounter />
+
+          <TouchableOpacity
+            style={styles.reviewButton}
+            {...withSound(() => setIsReviewModalVisible(true))}
+            accessibilityRole="button"
+          >
+            <Text style={styles.buttonText}>Revisar caso</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -211,6 +216,12 @@ const styles = StyleSheet.create({
     color: '#F5F5F5',
     textShadowColor: '#000000',
     textShadowRadius: 6,
+  },
+  // HUD de tokens ao lado do botão "Revisar caso"
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   reviewButton: {
     paddingVertical: 8,
