@@ -1,0 +1,68 @@
+{
+  "title": "O Desfalque do Cofre Central",
+  "description": "Entre 02h10 e 02h30 da madrugada, durante a janela de manutenção semanal do Banco Meridional, o sistema de alarme foi silenciado por dentro e R$ 4 milhões em cédulas rastreadas sumiram do cofre principal. Apenas cinco funcionários tinham acesso ao prédio naquele turno: Renata Moraes, Bruno Teixeira, Eduardo Lima, Camila Freitas e Sérgio Prado.",
+  "type": "roubo_banco",
+  "suspects": [
+    {
+      "id": "suspect-1",
+      "name": "Renata Moraes",
+      "gender": "feminino",
+      "personality": "defensivo",
+      "age": 39,
+      "context": {
+        "alibi": "Trabalhou na sala de servidores do 3º andar reiniciando os backups entre 02h00 e 02h35 ao lado de Eduardo Lima.",
+        "secret": "Usava o servidor do banco para minerar criptomoedas de madrugada, mas não saiu do 3º andar. Sabe que Camila Freitas não estava no refeitório às 02h15 porque o acesso biométrico do refeitório registrou apenas Sérgio Prado."
+      },
+      "isGuilty": false
+    },
+    {
+      "id": "suspect-2",
+      "name": "Bruno Teixeira",
+      "gender": "masculino",
+      "personality": "calmo",
+      "age": 49,
+      "context": {
+        "alibi": "Ficou na guarita da portaria principal conferindo a saída de malotes entre 02h05 e 02h35, sob as câmeras externas.",
+        "secret": "Dormiu por dez minutos antes das 02h00 e adulterou o livro de ponto, mas às 02h20 acordou a tempo de ver Camila Freitas saindo do elevador de serviço carregando duas mochilas pesadas."
+      },
+      "isGuilty": false
+    },
+    {
+      "id": "suspect-3",
+      "name": "Eduardo Lima",
+      "gender": "masculino",
+      "personality": "nervoso",
+      "age": 28,
+      "context": {
+        "alibi": "Permaneceu na sala de servidores do 3º andar com Renata Moraes das 02h00 às 02h35 acompanhando a atualização do sistema.",
+        "secret": "Copiou uma lista de clientes VIP para tentar emprego em outro banco, mas confirma que Renata não saiu da sala e notou uma reinicialização manual no terminal do cofre disparada pelo crachá de Camila Freitas às 02h15."
+      },
+      "isGuilty": false
+    },
+    {
+      "id": "suspect-4",
+      "name": "Camila Freitas",
+      "gender": "feminino",
+      "personality": "calmo",
+      "age": 35,
+      "context": {
+        "alibi": "Garante que passou todo o intervalo de manutenção, das 02h05 às 02h35, tomando café sozinha no refeitório do subsolo.",
+        "secret": "É a verdadeira culpada. Usou seu crachá de supervisora às 02h15 para silenciar o alarme do cofre, recolheu os pacotes de cédulas em duas mochilas e subiu pelo elevador de serviço às 02h20. Não sabe que Bruno Teixeira a viu com as mochilas nem que Sérgio Prado esteve no refeitório o tempo todo."
+      },
+      "isGuilty": true
+    },
+    {
+      "id": "suspect-5",
+      "name": "Sérgio Prado",
+      "gender": "masculino",
+      "personality": "sarcastico",
+      "age": 54,
+      "context": {
+        "alibi": "Esteve no refeitório do subsolo esquentando comida e lendo jornal das 02h05 às 02h30.",
+        "secret": "Costuma levar comida do estoque do refeitório para casa, mas garante com absoluta certeza que Camila Freitas não pisou no refeitório em nenhum momento entre 02h05 e 02h30."
+      },
+      "isGuilty": false
+    }
+  ],
+  "summarySolution": "Camila Freitas usou seu acesso de supervisora às 02h15 para desativar o alarme e furtar R$ 4 milhões. Seu álibi de que estava no refeitório é desmentido por Sérgio Prado (que estava lá e não a viu), pelos registros apontados por Eduardo Lima e por Bruno Teixeira (que a viu sair do elevador de serviço com duas mochilas às 02h20)."
+}

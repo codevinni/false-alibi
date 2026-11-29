@@ -1,0 +1,68 @@
+{
+  "title": "Último Brinde no Hotel Aurora",
+  "description": "Às 23h10, durante uma recepção fechada na suíte presidencial do Hotel Aurora, o empresário Henrique Bastos foi encontrado sem vida ao lado de uma taça de vinho adulterada. A porta da suíte permaneceu trancada pelo corredor interno entre 22h45 e 23h10. Cinco convidados estavam no andar: Beatriz Alencar, Mateus Duarte, Clara Nogueira, Rodrigo Tavares e Lúcio Ferreira.",
+  "type": "assassinato",
+  "suspects": [
+    {
+      "id": "suspect-1",
+      "name": "Beatriz Alencar",
+      "gender": "feminino",
+      "personality": "calmo",
+      "age": 42,
+      "context": {
+        "alibi": "Estava na varanda leste fazendo uma ligação de trabalho das 22h40 às 23h10 na companhia de Lúcio Ferreira.",
+        "secret": "Descobriu que Henrique ia demiti-la no dia seguinte, mas não saiu da varanda. Viu Rodrigo Tavares entrando na área do bar da suíte por volta das 22h55 carregando um frasco pequeno no bolso."
+      },
+      "isGuilty": false
+    },
+    {
+      "id": "suspect-2",
+      "name": "Mateus Duarte",
+      "gender": "masculino",
+      "personality": "nervoso",
+      "age": 31,
+      "context": {
+        "alibi": "Ficou no hall dos elevadores entre 22h45 e 23h05 tentando resolver um problema no cartão de acesso com a recepção.",
+        "secret": "Estava devendo dinheiro a agiotas e tentou furtar um relógio de Henrique mais cedo, mas garante que não entrou na suíte depois das 22h40. Viu Clara Nogueira passando pelo corredor do hall às 22h50 indo para o lavabo."
+      },
+      "isGuilty": false
+    },
+    {
+      "id": "suspect-3",
+      "name": "Clara Nogueira",
+      "gender": "feminino",
+      "personality": "defensivo",
+      "age": 37,
+      "context": {
+        "alibi": "Esteve no lavabo próximo ao hall entre 22h50 e 23h05 retocando a maquiagem e passou por Mateus Duarte na ida.",
+        "secret": "Tinha um caso secreto com Henrique Bastos e apagou mensagens do próprio celular antes da polícia chegar, mas sabe que Rodrigo Tavares não estava na varanda às 22h55 porque o viu entrando sozinho na sala principal."
+      },
+      "isGuilty": false
+    },
+    {
+      "id": "suspect-4",
+      "name": "Rodrigo Tavares",
+      "gender": "masculino",
+      "personality": "arrogante",
+      "age": 46,
+      "context": {
+        "alibi": "Afirma que ficou na varanda leste fumando charuto com Beatriz Alencar e Lúcio Ferreira das 22h45 até as 23h10.",
+        "secret": "É o verdadeiro culpado. Henrique descobriu um desvio milionário feito por Rodrigo na empresa. Às 22h55, Rodrigo saiu da varanda sem que Lúcio percebesse no primeiro instante, colocou veneno na taça de Henrique no bar e voltou antes do alarme. Não sabe que Beatriz o viu com o frasco nem que Clara o viu entrar na sala."
+      },
+      "isGuilty": true
+    },
+    {
+      "id": "suspect-5",
+      "name": "Lúcio Ferreira",
+      "gender": "masculino",
+      "personality": "sarcastico",
+      "age": 53,
+      "context": {
+        "alibi": "Permaneceu na varanda leste conversando ao telefone e depois com Beatriz Alencar das 22h40 às 23h10.",
+        "secret": "Gravava conversas comprometedoras de sócios para usar em negociações futuras, mas confirma que Rodrigo Tavares deixou a varanda perto das 22h50 dizendo que ia buscar água e só retornou após as 23h00."
+      },
+      "isGuilty": false
+    }
+  ],
+  "summarySolution": "Rodrigo Tavares envenenou a taça de Henrique Bastos por volta das 22h55 para encobrir um desvio milionário. Seu álibi de ter ficado o tempo todo na varanda é desmentido por Lúcio Ferreira (que confirma sua saída às 22h50), por Clara Nogueira (que o viu entrando na sala) e por Beatriz Alencar (que o viu com um frasco no bar)."
+}

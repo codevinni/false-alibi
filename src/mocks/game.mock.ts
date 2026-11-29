@@ -20,7 +20,6 @@ const mockGameActions: Pick<
 
 export const mockGameInProgress: Game = {
   crimeCase: mockCrimeCase,
-  elapsedTime: 185,
   status: 'em_andamento',
   settings: mockSettings,
   availableTokens: 3,
@@ -30,7 +29,6 @@ export const mockGameInProgress: Game = {
 
 export const mockGameVictory: Game = {
   crimeCase: mockCrimeCase,
-  elapsedTime: 340,
   status: 'vitoria',
   settings: mockSettings,
   availableTokens: 1,
@@ -40,7 +38,6 @@ export const mockGameVictory: Game = {
 
 export const mockGameDefeat: Game = {
   crimeCase: mockCrimeCase,
-  elapsedTime: 420,
   status: 'derrota',
   settings: mockSettings,
   availableTokens: 0,

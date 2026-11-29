@@ -14,7 +14,6 @@ export interface Game {
   settings: AppSettings;
   availableTokens?: number;
   spentTokens?: number;
-  elapsedTime?: number;
 
   startNewCase: (preferredType?: CaseType) => Promise<void>;
   askSuspect: (suspectId: string, question: string) => Promise<string>;
