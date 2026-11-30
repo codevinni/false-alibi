@@ -1,12 +1,16 @@
 /* Serviço de reconhecimento de fala (voz para texto) */
 
-import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
+import {
+  DeviceEventEmitter,
+  EventSubscription,
+  NativeModules,
+  PermissionsAndroid,
+  Platform,
+} from 'react-native';
 import type {
   SpeechErrorEvent,
   SpeechResultsEvent,
 } from '@react-native-voice/voice';
-
-type VoiceModule = typeof import('@react-native-voice/voice').default;
 
 const LANGUAGE = 'pt-BR';
 
@@ -42,18 +46,125 @@ let lastPartial = '';
 let stopTimer: ReturnType<typeof setTimeout> | null = null;
 let handlersBound = false;
 let retriesLeft = 0;
-let voiceModule: VoiceModule | null = null;
-
 /**
- * Carrega a biblioteca só no primeiro uso do microfone
- * Ela guarda o módulo nativo no momento em que é importada, e em alguns
- * aparelhos ele ainda não está pronto ao abrir o app (erro "isSpeechAvailable of null")
+ * Módulo nativo do @react-native-voice/voice.
+ *
+ * O JavaScript da biblioteca procura NativeModules.Voice, mas no Android o módulo se registra como "RCTVoice". 
+ * O módulo nativo é chamado direto aqui, procurando pelos dois nomes.
  */
-function getVoice(): VoiceModule {
-  if (!voiceModule) {
-    voiceModule = require('@react-native-voice/voice').default as VoiceModule;
+interface NativeVoiceModule {
+  startSpeech(...args: unknown[]): void;
+  stopSpeech(callback: (error?: string | false) => void): void;
+  destroySpeech(callback: (error?: string | false) => void): void;
+  // o Android responde (true/false, false) e, em caso de falha, (false, mensagem)
+  isSpeechAvailable(
+    callback: (available: boolean | 0 | 1, error?: string | false) => void,
+  ): void;
+}
+
+function getNativeVoice(): NativeVoiceModule | null {
+  return (NativeModules.Voice ?? NativeModules.RCTVoice ?? null) as
+    | NativeVoiceModule
+    | null;
+}
+
+function requireNativeVoice(): NativeVoiceModule {
+  const native = getNativeVoice();
+  if (!native) {
+    throw new Error(
+      'Módulo nativo de voz não encontrado. Reinstale o app (npm run android)',
+    );
   }
-  return voiceModule;
+  return native;
+}
+
+// Transforma as funções com callback do módulo nativo em Promises
+function nativeCall(
+  method: 'stopSpeech' | 'destroySpeech',
+): Promise<void> {
+  const native = getNativeVoice();
+  if (!native) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    native[method]((error?: string | false) => {
+      if (error) {
+        reject(new Error(error));
+      } else {
+        resolve();
+      }
+    });
+  });
+}
+
+const Voice = {
+  onSpeechPartialResults: null as ((event: SpeechResultsEvent) => void) | null,
+  onSpeechResults: null as ((event: SpeechResultsEvent) => void) | null,
+  onSpeechError: null as ((event: SpeechErrorEvent) => void) | null,
+
+  isAvailable(): Promise<boolean> {
+    const native = requireNativeVoice();
+    return new Promise((resolve, reject) => {
+      native.isSpeechAvailable((available, error) => {
+        if (error) {
+          reject(new Error(String(error)));
+        } else {
+          resolve(Boolean(available));
+        }
+      });
+    });
+  },
+
+  start(locale: string): Promise<void> {
+    const native = requireNativeVoice();
+    return new Promise((resolve, reject) => {
+      // o Android chama o callback com false quando deu certo
+      const callback = (error?: string | false) => {
+        if (error) {
+          reject(new Error(String(error)));
+        } else {
+          resolve();
+        }
+      };
+      if (Platform.OS === 'android') {
+        native.startSpeech(
+          locale,
+          {
+            EXTRA_LANGUAGE_MODEL: 'LANGUAGE_MODEL_FREE_FORM',
+            EXTRA_MAX_RESULTS: 5,
+            EXTRA_PARTIAL_RESULTS: true,
+            REQUEST_PERMISSIONS_AUTO: true,
+          },
+          callback,
+        );
+      } else {
+        native.startSpeech(locale, callback);
+      }
+    });
+  },
+
+  stop: () => nativeCall('stopSpeech'),
+  destroy: () => nativeCall('destroySpeech'),
+};
+
+// Eventos que o módulo nativo emite (mesmos nomes usados pela biblioteca)
+let subscriptions: EventSubscription[] = [];
+
+function subscribeEvents() {
+  if (subscriptions.length > 0) {
+    return;
+  }
+  subscriptions = [
+    DeviceEventEmitter.addListener('onSpeechPartialResults', event =>
+      Voice.onSpeechPartialResults?.(event),
+    ),
+    DeviceEventEmitter.addListener('onSpeechResults', event =>
+      Voice.onSpeechResults?.(event),
+    ),
+    DeviceEventEmitter.addListener('onSpeechError', event =>
+      Voice.onSpeechError?.(event),
+    ),
+  ];
 }
 
 function delay(ms: number) {
@@ -63,7 +174,7 @@ function delay(ms: number) {
 // Destrói o SpeechRecognizer, encerra a conexão com o serviço do Android, a próxima escuta começa do zero
 async function releaseRecognizer() {
   try {
-    await voiceModule?.destroy();
+    await Voice.destroy();
   } catch {
   }
 }
@@ -79,7 +190,7 @@ async function startRecognizer(current: PendingListen) {
   }
 
   try {
-    await getVoice().start(LANGUAGE);
+    await Voice.start(LANGUAGE);
   } catch (error) {
     fail(error instanceof Error ? error : new Error(String(error)));
   }
@@ -124,7 +235,7 @@ function bindHandlers() {
     return;
   }
   handlersBound = true;
-  const Voice = getVoice();
+  subscribeEvents();
 
   Voice.onSpeechPartialResults = (event: SpeechResultsEvent) => {
     lastPartial = event.value?.[0] ?? lastPartial;
@@ -184,16 +295,12 @@ export async function requestPermissions(): Promise<boolean> {
  */
 export async function listen(): Promise<string> {
   // Falha se o módulo nativo não está no app instalado
-  if (!NativeModules.Voice && !NativeModules.RCTVoice) {
-    throw new Error(
-      'Módulo nativo de voz não encontrado. Reinstale o app (npm run android)',
-    );
-  }
+  requireNativeVoice();
 
   if (!(await requestPermissions())) {
     throw new Error('Permissão de microfone negada');
   }
-  if (!(await getVoice().isAvailable())) {
+  if (!(await Voice.isAvailable())) {
     throw new Error('Reconhecimento de voz indisponível neste dispositivo');
   }
 
@@ -223,7 +330,7 @@ export async function listen(): Promise<string> {
 // Interrompe a escuta
 export async function stopListening(): Promise<void> {
   try {
-    await voiceModule?.stop();
+    await Voice.stop();
   } catch {
   }
 
