@@ -1,51 +1,85 @@
-import React from 'react';
-import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import {
+  Animated,
+  StyleProp,
+  StyleSheet,
+  Text,
+  View,
+  ViewStyle,
+} from 'react-native';
 import { useGame } from '../context/GameContext';
+import { INITIAL_TOKEN_BUDGET } from '../services/ai';
 
 interface TokenCounterProps {
   style?: StyleProp<ViewStyle>;
 }
 
-// Acima disso as bolinhas não cabem, então mostra só os números
-const MAX_PIPS = 10;
+// Mesmas cores dos carimbos e textos da tela de resultado
+const RED = '#B3202E';
+const RED_TEXT = '#E06B73';
+const PAPER = '#EDE7DC';
 
-// Com essa quantidade ou menos, o contador fica em destaque
-const LOW_TOKENS = 1;
+// Com essa porcentagem ou menos, o contador fica em alerta (vermelho)
+const LOW_PERCENT = 10;
+
+// Duração da animação da barra quando os tokens diminuem
+const BAR_ANIMATION_MS = 600;
 
 /**
- * HUD de tokens: quantos ainda restam do total do caso
- * Lê availableTokens e spentTokens do estado do jogo, sem fazer alterações
+ * Porcentagem de tokens restantes em relação ao orçamento inicial (100%)
+ * Só mostra 0% quando os tokens acabam de fato, e 100% só antes do primeiro gasto
+ */
+function getRemainingPercent(availableTokens: number): number {
+  if (availableTokens <= 0) {
+    return 0;
+  }
+  const percent = Math.floor((availableTokens / INITIAL_TOKEN_BUDGET) * 100);
+  return Math.min(100, Math.max(1, percent));
+}
+
+/**
+ * HUD de tokens: barra que esvazia conforme os tokens são gastos,
+ * com a porcentagem restante logo abaixo
+ * Lê availableTokens do estado do jogo, sem fazer alterações
  */
 export default function TokenCounter({ style }: TokenCounterProps) {
-  const { availableTokens = 0, spentTokens = 0 } = useGame();
-  const total = availableTokens + spentTokens;
-  const isLow = availableTokens <= LOW_TOKENS;
+  const { availableTokens = 0 } = useGame();
+  const percent = getRemainingPercent(availableTokens);
+  const isLow = percent <= LOW_PERCENT;
+
+  const fill = useRef(new Animated.Value(percent)).current;
+
+  useEffect(() => {
+    Animated.timing(fill, {
+      toValue: percent,
+      duration: BAR_ANIMATION_MS,
+      // largura não pode ser animada pelo driver nativo
+      useNativeDriver: false,
+    }).start();
+  }, [fill, percent]);
+
+  const fillWidth = fill.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+  });
 
   return (
     <View
       style={[styles.container, style]}
       accessible={true}
-      accessibilityLabel={`Tokens: ${availableTokens} de ${total}`}
+      accessibilityLabel={`Tokens restantes: ${percent}%`}
     >
-      <Text style={styles.label}>TOKENS</Text>
+      <View style={[styles.track, isLow && styles.trackLow]}>
+        <Animated.View
+          style={[styles.fill, isLow && styles.fillLow, { width: fillWidth }]}
+        >
+          {/* Faixa clara no topo, dá volume ao preenchimento */}
+          <View style={styles.fillShine} />
+        </Animated.View>
+      </View>
 
-      {total <= MAX_PIPS && (
-        <View style={styles.pips}>
-          {Array.from({ length: total }, (_, i) => (
-            <View
-              key={i}
-              style={[
-                styles.pip,
-                i < availableTokens && styles.pipFull,
-                i < availableTokens && isLow && styles.pipLow,
-              ]}
-            />
-          ))}
-        </View>
-      )}
-
-      <Text style={[styles.count, isLow && styles.countLow]}>
-        {availableTokens}/{total}
+      <Text style={[styles.percent, isLow && styles.percentLow]}>
+        TOKENS: {percent}%
       </Text>
     </View>
   );
@@ -53,46 +87,46 @@ export default function TokenCounter({ style }: TokenCounterProps) {
 
 const styles = StyleSheet.create({
   container: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(224, 224, 224, 0.25)',
-    borderRadius: 6,
-    backgroundColor: 'rgba(10, 8, 7, 0.78)',
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    letterSpacing: 1,
-    color: '#AAAAAA',
-  },
-  pips: {
-    flexDirection: 'row',
     gap: 4,
   },
-  pip: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+  // Trilho escuro com borda, como os painéis do jogo
+  track: {
+    width: 132,
+    height: 14,
+    padding: 3,
+    borderRadius: 7,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: 'rgba(237, 231, 220, 0.3)',
+    backgroundColor: 'rgba(10, 8, 7, 0.85)',
   },
-  pipFull: {
-    backgroundColor: '#E0E0E0',
+  trackLow: {
+    borderColor: RED,
   },
-  pipLow: {
-    borderColor: '#EF9A9A',
-    backgroundColor: '#EF9A9A',
+  fill: {
+    height: '100%',
+    borderRadius: 4,
+    overflow: 'hidden',
+    backgroundColor: PAPER,
   },
-  count: {
-    fontSize: 14,
+  fillLow: {
+    backgroundColor: RED,
+  },
+  fillShine: {
+    height: '45%',
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+  },
+  percent: {
+    fontFamily: 'monospace',
+    fontSize: 9,
     fontWeight: 'bold',
-    color: '#FFFFFF',
+    letterSpacing: 1,
+    color: PAPER,
+    // Legível sobre qualquer parte do fundo
+    textShadowColor: '#000000',
+    textShadowRadius: 4,
   },
-  countLow: {
-    color: '#EF9A9A',
+  percentLow: {
+    color: RED_TEXT,
   },
 });

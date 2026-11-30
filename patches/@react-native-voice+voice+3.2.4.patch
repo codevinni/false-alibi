@@ -86,3 +86,18 @@ index 8fce879..4bf086d 100644
 +  implementation 'com.facebook.react:react-android'
 +  implementation 'androidx.appcompat:appcompat:1.7.0'
  }
+diff --git a/node_modules/@react-native-voice/voice/android/src/main/java/com/wenkesj/voice/VoiceModule.java b/node_modules/@react-native-voice/voice/android/src/main/java/com/wenkesj/voice/VoiceModule.java
+index f22833e..98d5997 100644
+--- a/node_modules/@react-native-voice/voice/android/src/main/java/com/wenkesj/voice/VoiceModule.java
++++ b/node_modules/@react-native-voice/voice/android/src/main/java/com/wenkesj/voice/VoiceModule.java
+@@ -146,7 +146,9 @@ public class VoiceModule extends ReactContextBaseJavaModule implements Recogniti
+ 
+   @Override
+   public String getName() {
+-    return "RCTVoice";
++    // Nome igual ao que o JS procura (NativeModules.Voice). Na nova arquitetura
++    // o React Native não remove mais o prefixo "RCT" do nome do módulo.
++    return "Voice";
+   }
+ 
+   @ReactMethod
