@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -8,12 +8,30 @@ import {
   View,
 } from 'react-native';
 import AudioSettingsPanel from '../components/AudioSettingsPanel';
+import { useGame } from '../context/GameContext';
 import { ScreenProps, useNavigation } from '../navigation';
+import { aiService } from '../services/ai';
 import { audioService } from '../services/audio';
 
-// Limitação atual: Como o projeto não possui biblioteca de armazenamento persistente instalada
-// (ex.: AsyncStorage ou MMKV), a chave de API é mantida apenas em estado local / memória durante a execução.
-let sessionApiKey = '';
+const API_KEY_SLOTS = 3;
+
+type KeyStatus = 'idle' | 'validating' | 'valid' | 'invalid';
+
+interface ApiKeySlot {
+  value: string;
+  status: KeyStatus;
+  error?: string;
+}
+
+function buildInitialSlots(apiKeys: string[]): ApiKeySlot[] {
+  return Array.from({ length: API_KEY_SLOTS }, (_, index) => {
+    const key = apiKeys[index]?.trim() ?? '';
+    return {
+      value: key,
+      status: key ? 'valid' : 'idle',
+    };
+  });
+}
 
 const playClick = () => audioService.playSoundEffect('button_click');
 
@@ -22,19 +40,90 @@ export default function SettingsScreen({
 }: ScreenProps<'SettingsScreen'>) {
   const contextNav = useNavigation();
   const navigation = navProp ?? contextNav;
+  const { settings, updateSettings } = useGame();
 
-  const [apiKey, setApiKey] = useState<string>(sessionApiKey);
+  const [slots, setSlots] = useState<ApiKeySlot[]>(() =>
+    buildInitialSlots(settings.apiKeys),
+  );
   const [savedMessage, setSavedMessage] = useState<string>('');
+  const [isSaving, setIsSaving] = useState<boolean>(false);
+  const hasEditedRef = useRef(false);
 
-  const handleSaveApiKey = () => {
-    const trimmedKey = apiKey.trim();
-    sessionApiKey = trimmedKey;
-    setApiKey(trimmedKey);
-    setSavedMessage(
-      trimmedKey
-        ? 'Chave de API salva em estado local (memória da sessão).'
-        : 'Chave de API removida do estado local.',
+  useEffect(() => {
+    if (!hasEditedRef.current) {
+      setSlots(buildInitialSlots(settings.apiKeys));
+    }
+  }, [settings.apiKeys]);
+
+  const handleChangeKey = (index: number, text: string) => {
+    hasEditedRef.current = true;
+    setSavedMessage('');
+    setSlots(prev =>
+      prev.map((slot, i) =>
+        i === index ? { value: text, status: 'idle', error: undefined } : slot,
+      ),
     );
+  };
+
+  const handleConfirmKey = async (index: number) => {
+    hasEditedRef.current = true;
+    setSavedMessage('');
+
+    const keySnapshot = slots[index].value;
+    const trimmedKey = keySnapshot.trim();
+
+    setSlots(prev =>
+      prev.map((slot, i) =>
+        i === index ? { ...slot, status: 'validating', error: undefined } : slot,
+      ),
+    );
+
+    const result = await aiService.validateApiKey(trimmedKey);
+
+    setSlots(prev =>
+      prev.map((slot, i) => {
+        if (i !== index || slot.value !== keySnapshot) {
+          return slot;
+        }
+
+        if (result.valid) {
+          return {
+            value: trimmedKey,
+            status: 'valid',
+            error: result.hasQuota ? undefined : result.error,
+          };
+        }
+
+        return {
+          ...slot,
+          status: 'invalid',
+          error: result.error ?? 'Chave inválida.',
+        };
+      }),
+    );
+  };
+
+  const handleSaveSettings = async () => {
+    setIsSaving(true);
+    try {
+      const validKeys = slots
+        .filter(slot => slot.status === 'valid')
+        .map(slot => slot.value.trim())
+        .filter(Boolean);
+
+      await updateSettings({
+        apiKeys: validKeys,
+        soundSettings: audioService.getSettings(),
+      });
+
+      setSavedMessage(
+        validKeys.length > 0
+          ? `Configurações salvas (${validKeys.length} chave(s) válida(s)).`
+          : 'Configurações salvas (nenhuma chave válida).',
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleGoBack = () => {
@@ -55,29 +144,62 @@ export default function SettingsScreen({
       </View>
 
       <View style={styles.formContainer}>
-        <Text style={styles.label}>Chave de API</Text>
-        <TextInput
-          style={styles.input}
-          value={apiKey}
-          onChangeText={text => {
-            setApiKey(text);
-            if (savedMessage) {
-              setSavedMessage('');
-            }
-          }}
-          placeholder="Insira sua chave de API"
-          placeholderTextColor="#888888"
-          secureTextEntry={true}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
+        <Text style={styles.label}>Chaves de API</Text>
+
+        {slots.map((slot, index) => (
+          <View key={index} style={styles.keySlot}>
+            <View style={styles.keyRow}>
+              <TextInput
+                style={[
+                  styles.input,
+                  slot.status === 'valid' && styles.inputValid,
+                  slot.status === 'invalid' && styles.inputInvalid,
+                  slot.status === 'validating' && styles.inputValidating,
+                ]}
+                value={slot.value}
+                onChangeText={text => handleChangeKey(index, text)}
+                placeholder={`Chave de API ${index + 1}`}
+                placeholderTextColor="#888888"
+                secureTextEntry={true}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <TouchableOpacity
+                style={styles.confirmButton}
+                onPressIn={playClick}
+                onPress={() => handleConfirmKey(index)}
+                disabled={slot.status === 'validating'}
+                accessibilityRole="button"
+                accessibilityLabel={`Confirmar chave ${index + 1}`}
+              >
+                <Text style={styles.confirmButtonText}>
+                  {slot.status === 'validating' ? '...' : 'Confirmar'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {slot.status === 'validating' && (
+              <Text style={styles.statusText}>Validando...</Text>
+            )}
+            {slot.status === 'valid' && (
+              <Text style={styles.statusValidText}>
+                {slot.error ? 'Chave válida (sem quota)' : 'Chave válida'}
+              </Text>
+            )}
+            {slot.status === 'invalid' && (
+              <Text style={styles.statusInvalidText}>
+                {slot.error ?? 'Chave inválida'}
+              </Text>
+            )}
+          </View>
+        ))}
 
         {savedMessage ? (
           <Text style={styles.feedbackText}>{savedMessage}</Text>
         ) : (
           <Text style={styles.infoText}>
-            Nota: Sem armazenamento persistente instalado; o valor é mantido em
-            estado local.
+            Confirme cada chave ao lado do campo antes de salvar. Apenas chaves
+            válidas serão persistidas.
           </Text>
         )}
 
@@ -97,10 +219,13 @@ export default function SettingsScreen({
           <TouchableOpacity
             style={styles.button}
             onPressIn={playClick}
-            onPress={handleSaveApiKey}
+            onPress={handleSaveSettings}
+            disabled={isSaving}
             accessibilityRole="button"
           >
-            <Text style={styles.buttonText}>Salvar</Text>
+            <Text style={styles.buttonText}>
+              {isSaving ? 'Salvando...' : 'Salvar'}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -131,7 +256,7 @@ const styles = StyleSheet.create({
   },
   formContainer: {
     width: '100%',
-    maxWidth: 400,
+    maxWidth: 440,
     gap: 12,
   },
   label: {
@@ -139,8 +264,16 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#E0E0E0',
   },
+  keySlot: {
+    gap: 4,
+  },
+  keyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   input: {
-    width: '100%',
+    flex: 1,
     borderWidth: 1,
     borderColor: '#E0E0E0',
     borderRadius: 6,
@@ -149,6 +282,42 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     backgroundColor: '#1E1E1E',
     fontSize: 15,
+  },
+  inputValid: {
+    borderColor: '#4CAF50',
+  },
+  inputInvalid: {
+    borderColor: '#EF5350',
+  },
+  inputValidating: {
+    borderColor: '#FFB74D',
+  },
+  confirmButton: {
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+    borderRadius: 6,
+    backgroundColor: '#1E1E1E',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  statusText: {
+    fontSize: 12,
+    color: '#FFB74D',
+  },
+  statusValidText: {
+    fontSize: 12,
+    color: '#A5D6A7',
+  },
+  statusInvalidText: {
+    fontSize: 12,
+    color: '#EF9A9A',
   },
   infoText: {
     fontSize: 12,
