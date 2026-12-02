@@ -7,11 +7,18 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AudioSettingsPanel from '../components/AudioSettingsPanel';
+import GameButton from '../components/GameButton';
+import ScreenBackground from '../components/ScreenBackground';
+import ScreenHeader from '../components/ScreenHeader';
 import { useGame } from '../context/GameContext';
 import { ScreenProps, useNavigation } from '../navigation';
 import { aiService } from '../services/ai';
 import { audioService } from '../services/audio';
+import { useStaticImage } from '../services/media';
+import { voiceService } from '../services/voice';
+import { COLORS, FONTS, RADII, SHADOWS, SPACING } from '../theme';
 
 const API_KEY_SLOTS = 3;
 
@@ -40,12 +47,15 @@ export default function SettingsScreen({
 }: ScreenProps<'SettingsScreen'>) {
   const contextNav = useNavigation();
   const navigation = navProp ?? contextNav;
+  const insets = useSafeAreaInsets();
   const { settings, updateSettings } = useGame();
+  const background = useStaticImage('home_background');
 
   const [slots, setSlots] = useState<ApiKeySlot[]>(() =>
     buildInitialSlots(settings.apiKeys),
   );
   const [savedMessage, setSavedMessage] = useState<string>('');
+  const [permissionMessage, setPermissionMessage] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const hasEditedRef = useRef(false);
 
@@ -113,16 +123,28 @@ export default function SettingsScreen({
 
       await updateSettings({
         apiKeys: validKeys,
-        soundSettings: audioService.getSettings(),
       });
 
       setSavedMessage(
         validKeys.length > 0
-          ? `Configurações salvas (${validKeys.length} chave(s) válida(s)).`
+          ? `Chaves salvas (${validKeys.length} válida(s)).`
           : 'Configurações salvas (nenhuma chave válida).',
       );
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleRequestPermissions = async () => {
+    try {
+      const granted = await voiceService.requestPermissions();
+      setPermissionMessage(
+        granted
+          ? 'Permissão de microfone concedida.'
+          : 'Permissão de microfone negada.',
+      );
+    } catch {
+      setPermissionMessage('Não foi possível verificar a permissão.');
     }
   };
 
@@ -135,225 +157,276 @@ export default function SettingsScreen({
   };
 
   return (
-    <ScrollView
-      style={styles.scroll}
-      contentContainerStyle={styles.container}
+    <ScreenBackground
+      source={background}
+      overlayOpacity={0.78}
+      style={[
+        styles.root,
+        {
+          paddingLeft: Math.max(SPACING.lg, insets.left),
+          paddingRight: Math.max(SPACING.lg, insets.right),
+          paddingTop: Math.max(SPACING.md, insets.top),
+          paddingBottom: Math.max(SPACING.md, insets.bottom),
+        },
+      ]}
     >
-      <View style={styles.headerContainer}>
-        <Text style={styles.title}>Configurações</Text>
-      </View>
+      <View style={styles.panel}>
+        <ScreenHeader
+          title="Configurações"
+          subtitle="ÁUDIO • API • PERMISSÕES"
+          rightContent={
+            <GameButton
+              label="↩ Voltar"
+              variant="ghost"
+              compact={true}
+              onPress={handleGoBack}
+            />
+          }
+        />
 
-      <View style={styles.formContainer}>
-        <Text style={styles.label}>Chaves de API</Text>
+        <View style={styles.headerDivider} />
 
-        {slots.map((slot, index) => (
-          <View key={index} style={styles.keySlot}>
-            <View style={styles.keyRow}>
-              <TextInput
-                style={[
-                  styles.input,
-                  slot.status === 'valid' && styles.inputValid,
-                  slot.status === 'invalid' && styles.inputInvalid,
-                  slot.status === 'validating' && styles.inputValidating,
-                ]}
-                value={slot.value}
-                onChangeText={text => handleChangeKey(index, text)}
-                placeholder={`Chave de API ${index + 1}`}
-                placeholderTextColor="#888888"
-                secureTextEntry={true}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <TouchableOpacity
-                style={styles.confirmButton}
-                onPressIn={playClick}
-                onPress={() => handleConfirmKey(index)}
-                disabled={slot.status === 'validating'}
-                accessibilityRole="button"
-                accessibilityLabel={`Confirmar chave ${index + 1}`}
-              >
-                <Text style={styles.confirmButtonText}>
-                  {slot.status === 'validating' ? '...' : 'Confirmar'}
-                </Text>
-              </TouchableOpacity>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.columns}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Coluna esquerda: Áudio e Permissões */}
+          <View style={styles.column}>
+            <View style={styles.sectionCard}>
+              <AudioSettingsPanel />
             </View>
 
-            {slot.status === 'validating' && (
-              <Text style={styles.statusText}>Validando...</Text>
-            )}
-            {slot.status === 'valid' && (
-              <Text style={styles.statusValidText}>
-                {slot.error ? 'Chave válida (sem quota)' : 'Chave válida'}
-              </Text>
-            )}
-            {slot.status === 'invalid' && (
-              <Text style={styles.statusInvalidText}>
-                {slot.error ?? 'Chave inválida'}
-              </Text>
-            )}
+            <View style={styles.sectionCard}>
+              <View style={styles.permissionRow}>
+                <View style={styles.permissionInfo}>
+                  <Text style={styles.sectionTitle}>Permissões</Text>
+                  <Text style={styles.helperText}>
+                    Microfone para interrogatório por voz
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.actionPill}
+                  onPressIn={playClick}
+                  onPress={handleRequestPermissions}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.actionPillText}>Verificar</Text>
+                </TouchableOpacity>
+              </View>
+              {permissionMessage ? (
+                <Text style={styles.feedbackNeutral}>{permissionMessage}</Text>
+              ) : null}
+            </View>
           </View>
-        ))}
 
-        {savedMessage ? (
-          <Text style={styles.feedbackText}>{savedMessage}</Text>
-        ) : (
-          <Text style={styles.infoText}>
-            Confirme cada chave ao lado do campo antes de salvar. Apenas chaves
-            válidas serão persistidas.
-          </Text>
-        )}
+          {/* Coluna direita: Chaves de API */}
+          <View style={styles.column}>
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>Chaves de API</Text>
 
-        <View style={styles.divider} />
-        <AudioSettingsPanel />
+              {slots.map((slot, index) => (
+                <View key={index} style={styles.keySlot}>
+                  <View style={styles.keyRow}>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        slot.status === 'valid' && styles.inputValid,
+                        slot.status === 'invalid' && styles.inputInvalid,
+                        slot.status === 'validating' && styles.inputValidating,
+                      ]}
+                      value={slot.value}
+                      onChangeText={text => handleChangeKey(index, text)}
+                      placeholder={`Chave de API ${index + 1}`}
+                      placeholderTextColor={COLORS.ash}
+                      secureTextEntry={true}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                    />
+                    <TouchableOpacity
+                      style={styles.actionPill}
+                      onPressIn={playClick}
+                      onPress={() => handleConfirmKey(index)}
+                      disabled={slot.status === 'validating'}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Confirmar chave ${index + 1}`}
+                    >
+                      <Text style={styles.actionPillText}>
+                        {slot.status === 'validating' ? '...' : 'Confirmar'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
 
-        <View style={styles.buttonsRow}>
-          <TouchableOpacity
-            style={styles.button}
-            onPressIn={playClick}
-            onPress={handleGoBack}
-            accessibilityRole="button"
-          >
-            <Text style={styles.buttonText}>Voltar</Text>
-          </TouchableOpacity>
+                  {slot.status === 'validating' && (
+                    <Text style={styles.statusText}>Validando...</Text>
+                  )}
+                  {slot.status === 'valid' && (
+                    <Text style={styles.statusValidText}>
+                      {slot.error ? 'Chave válida (sem quota)' : 'Chave válida'}
+                    </Text>
+                  )}
+                  {slot.status === 'invalid' && (
+                    <Text style={styles.statusInvalidText}>
+                      {slot.error ?? 'Chave inválida'}
+                    </Text>
+                  )}
+                </View>
+              ))}
 
-          <TouchableOpacity
-            style={styles.button}
-            onPressIn={playClick}
-            onPress={handleSaveSettings}
-            disabled={isSaving}
-            accessibilityRole="button"
-          >
-            <Text style={styles.buttonText}>
-              {isSaving ? 'Salvando...' : 'Salvar'}
-            </Text>
-          </TouchableOpacity>
-        </View>
+              {savedMessage ? (
+                <Text style={styles.feedbackText}>{savedMessage}</Text>
+              ) : (
+                <Text style={styles.helperText}>
+                  Confirme cada chave antes de salvar. O áudio é salvo
+                  automaticamente.
+                </Text>
+              )}
+
+              <GameButton
+                label="Salvar chaves"
+                variant="primary"
+                compact={true}
+                loading={isSaving}
+                loadingLabel="Salvando..."
+                onPress={handleSaveSettings}
+                style={styles.saveButton}
+              />
+            </View>
+          </View>
+        </ScrollView>
       </View>
-    </ScrollView>
+    </ScreenBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: {
+  root: {
     flex: 1,
-    backgroundColor: '#121212',
-  },
-  container: {
-    flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#121212',
-    padding: 24,
   },
-  headerContainer: {
-    marginBottom: 24,
-    alignItems: 'center',
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#F5F5F5',
-  },
-  formContainer: {
+  panel: {
     width: '100%',
-    maxWidth: 440,
-    gap: 12,
+    maxWidth: 760,
+    maxHeight: '100%',
+    borderRadius: RADII.lg,
+    backgroundColor: 'rgba(12, 12, 13, 0.90)',
+    padding: SPACING.lg,
+    gap: SPACING.md,
+    ...SHADOWS.card,
   },
-  label: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#E0E0E0',
+  headerDivider: {
+    height: 1,
+    backgroundColor: COLORS.divider,
+  },
+  scroll: {
+    flexGrow: 0,
+  },
+  columns: {
+    flexDirection: 'row',
+    gap: SPACING.md,
+    paddingBottom: SPACING.xs,
+  },
+  column: {
+    flex: 1,
+    gap: SPACING.md,
+  },
+  sectionCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+    gap: SPACING.sm,
+  },
+  sectionTitle: {
+    fontFamily: FONTS.titleBold,
+    fontSize: 15,
+    letterSpacing: 0.6,
+    color: COLORS.paper,
   },
   keySlot: {
-    gap: 4,
+    gap: 3,
   },
   keyRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm,
   },
   input: {
     flex: 1,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-    borderRadius: 6,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    color: '#FFFFFF',
-    backgroundColor: '#1E1E1E',
-    fontSize: 15,
+    borderBottomWidth: 1.5,
+    borderBottomColor: COLORS.graphite,
+    borderRadius: RADII.sm,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    color: COLORS.white,
+    backgroundColor: COLORS.obsidian,
+    fontFamily: FONTS.body,
+    fontSize: 12,
   },
   inputValid: {
-    borderColor: '#4CAF50',
+    borderBottomColor: COLORS.success,
   },
   inputInvalid: {
-    borderColor: '#EF5350',
+    borderBottomColor: COLORS.danger,
   },
   inputValidating: {
-    borderColor: '#FFB74D',
+    borderBottomColor: COLORS.warning,
   },
-  confirmButton: {
-    paddingVertical: 10,
+  actionPill: {
+    paddingVertical: 7,
     paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-    borderRadius: 6,
-    backgroundColor: '#1E1E1E',
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  confirmButtonText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#FFFFFF',
+  actionPillText: {
+    fontFamily: FONTS.bodyBold,
+    fontSize: 11,
+    color: COLORS.white,
   },
   statusText: {
-    fontSize: 12,
-    color: '#FFB74D',
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    color: COLORS.warning,
   },
   statusValidText: {
-    fontSize: 12,
-    color: '#A5D6A7',
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    color: COLORS.successSoft,
   },
   statusInvalidText: {
-    fontSize: 12,
-    color: '#EF9A9A',
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    color: COLORS.dangerSoft,
   },
-  infoText: {
-    fontSize: 12,
-    color: '#AAAAAA',
-    textAlign: 'center',
+  helperText: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    color: COLORS.ash,
+    lineHeight: 16,
   },
   feedbackText: {
-    fontSize: 13,
-    color: '#A5D6A7',
-    textAlign: 'center',
+    fontFamily: FONTS.bodyBold,
+    fontSize: 11,
+    color: COLORS.successSoft,
   },
-  divider: {
-    height: 1,
-    backgroundColor: '#333333',
-    marginVertical: 4,
+  feedbackNeutral: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    color: COLORS.paper,
   },
-  buttonsRow: {
+  saveButton: {
+    marginTop: 2,
+  },
+  permissionRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 12,
-    marginTop: 8,
-  },
-  button: {
-    flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-    borderRadius: 6,
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#1E1E1E',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
   },
-  buttonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#FFFFFF',
+  permissionInfo: {
+    flex: 1,
+    gap: 2,
   },
 });

@@ -24,6 +24,7 @@ export const mockGameInProgress: Game = {
   settings: mockSettings,
   availableTokens: 3,
   spentTokens: 2,
+  elapsedTime: 120,
   ...mockGameActions,
 };
 
@@ -33,6 +34,7 @@ export const mockGameVictory: Game = {
   settings: mockSettings,
   availableTokens: 1,
   spentTokens: 4,
+  elapsedTime: 245,
   ...mockGameActions,
 };
 
@@ -42,6 +44,7 @@ export const mockGameDefeat: Game = {
   settings: mockSettings,
   availableTokens: 0,
   spentTokens: 5,
+  elapsedTime: 310,
   ...mockGameActions,
 };
 
@@ -50,6 +53,7 @@ export const mockGameMenu: Game = {
   settings: mockSettings,
   availableTokens: 5,
   spentTokens: 0,
+  elapsedTime: 0,
   ...mockGameActions,
 };
 

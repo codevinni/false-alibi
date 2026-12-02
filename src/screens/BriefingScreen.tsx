@@ -1,134 +1,237 @@
 import React from 'react';
 import {
+  Image,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import { mockCrimeCase, mockGame } from '../mocks';
-import { ScreenProps, useNavigation, useRoute } from '../navigation';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import GameButton from '../components/GameButton';
+import { useGame } from '../context/GameContext';
+import { ScreenProps, useNavigation } from '../navigation';
 import {
   useBackgroundMusic,
   useSoundEffectOnMount,
-  useSoundHandler,
 } from '../services/audio';
 import { useCrimeSceneImage } from '../services/media';
-import ScreenBackground from '../components/ScreenBackground';
+import { COLORS, FONTS, RADII, SHADOWS, SPACING } from '../theme';
+import { CaseType } from '../types';
+
+const CASE_TYPE_LABELS: Record<CaseType, string> = {
+  assassinato: 'HOMICÍDIO',
+  roubo_banco: 'ROUBO A BANCO',
+  sequestro: 'SEQUESTRO',
+  furto_arte: 'FURTO DE ARTE',
+};
 
 export default function BriefingScreen({
   navigation: navProp,
-  route: routeProp,
 }: ScreenProps<'BriefingScreen'>) {
   const contextNav = useNavigation();
-  const contextRoute = useRoute<'BriefingScreen'>();
   const navigation = navProp ?? contextNav;
-  const route = routeProp ?? contextRoute;
-  const withSound = useSoundHandler();
+  const insets = useSafeAreaInsets();
 
-  const game = route?.params?.game ?? mockGame;
-  const crimeCase = route?.params?.crimeCase ?? game.crimeCase ?? mockCrimeCase;
+  const { crimeCase } = useGame();
 
   useBackgroundMusic('investigation');
-  useSoundEffectOnMount('new_case');
+  useSoundEffectOnMount(crimeCase ? 'new_case' : null);
   const sceneImage = useCrimeSceneImage(crimeCase);
 
   const handleAdvance = () => {
-    navigation.navigate('SuspectsScreen', {
-      crimeCase,
-      game,
-    });
+    navigation.navigate('SuspectsScreen');
   };
 
-  return (
-    <ScreenBackground
-      source={sceneImage}
-      overlayOpacity={0.25}
-      style={styles.container}
-    >
-      <View style={styles.cardContainer}>
-        <Text style={styles.title}>{crimeCase.title}</Text>
+  const handleBackToMenu = () => {
+    navigation.reset('HomeScreen');
+  };
 
-        <ScrollView
-          style={styles.descriptionScroll}
-          contentContainerStyle={styles.descriptionContent}
-        >
-          <Text style={styles.description}>{crimeCase.description}</Text>
-        </ScrollView>
-
-        <View style={styles.footerContainer}>
-          <TouchableOpacity
-            style={styles.button}
-            {...withSound(handleAdvance)}
-            accessibilityRole="button"
-          >
-            <Text style={styles.buttonText}>Avançar</Text>
-          </TouchableOpacity>
+  if (!crimeCase) {
+    return (
+      <View style={styles.emptyContainer}>
+        <View style={styles.emptyCard}>
+          <Text style={styles.caseTypeStamp}>ARQUIVO INDISPONÍVEL</Text>
+          <Text style={styles.title}>Nenhum caso ativo</Text>
+          <Text style={styles.description}>
+            Inicie um novo caso no menu principal para começar a investigação.
+          </Text>
+          <GameButton
+            label="Voltar ao início"
+            variant="primary"
+            onPress={handleBackToMenu}
+          />
         </View>
       </View>
-    </ScreenBackground>
+    );
+  }
+
+  return (
+    <View
+      style={[
+        styles.root,
+        {
+          paddingLeft: Math.max(SPACING.xl, insets.left + SPACING.md),
+          paddingRight: Math.max(SPACING.xl, insets.right + SPACING.md),
+          paddingTop: Math.max(SPACING.lg, insets.top + SPACING.sm),
+          paddingBottom: Math.max(SPACING.lg, insets.bottom + SPACING.sm),
+        },
+      ]}
+    >
+      <View style={styles.splitContainer}>
+        {/* Área independente da imagem representativa do caso */}
+        <View style={styles.mediaColumn}>
+          <View style={styles.imageCard}>
+            <Image
+              source={sceneImage}
+              style={styles.sceneImage}
+              resizeMode="cover"
+              accessibilityLabel={`Cena do crime: ${crimeCase.title}`}
+            />
+          </View>
+          <Text style={styles.imageCaption}>
+            EVIDÊNCIA FOTOGRÁFICA • CENA DO CRIME
+          </Text>
+        </View>
+
+        {/* Área independente do resumo do crime */}
+        <View style={styles.summaryColumn}>
+          <Text style={styles.caseTypeStamp}>
+            DOSSIÊ • {CASE_TYPE_LABELS[crimeCase.type] ?? crimeCase.type}
+          </Text>
+          <Text style={styles.title} numberOfLines={2}>
+            {crimeCase.title}
+          </Text>
+
+          <View style={styles.divider} />
+
+          <ScrollView
+            style={styles.descriptionScroll}
+            contentContainerStyle={styles.descriptionContent}
+            showsVerticalScrollIndicator={true}
+          >
+            <Text style={styles.description}>{crimeCase.description}</Text>
+          </ScrollView>
+
+          <View style={styles.footerContainer}>
+            <GameButton
+              label="Avançar ›"
+              variant="primary"
+              onPress={handleAdvance}
+              style={styles.advanceButton}
+            />
+          </View>
+        </View>
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
+    backgroundColor: COLORS.obsidian,
     justifyContent: 'center',
-    // card à direita para a cena do crime continuar visível
-    alignItems: 'flex-end',
-    backgroundColor: '#121212',
-    padding: 20,
-  },
-  cardContainer: {
-    width: '100%',
-    maxWidth: 420,
-    maxHeight: '100%',
-    borderWidth: 1,
-    borderColor: '#444444',
-    borderRadius: 6,
-    backgroundColor: 'rgba(26, 26, 26, 0.9)',
-    padding: 20,
     alignItems: 'center',
-    gap: 14,
   },
-  title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#F5F5F5',
+  splitContainer: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 880,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xl,
+  },
+  mediaColumn: {
+    flex: 1.05,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  imageCard: {
+    width: '100%',
+    aspectRatio: 16 / 10,
+    borderRadius: RADII.lg,
+    overflow: 'hidden',
+    backgroundColor: COLORS.charcoal,
+    ...SHADOWS.card,
+  },
+  sceneImage: {
+    width: '100%',
+    height: '100%',
+  },
+  imageCaption: {
+    fontFamily: FONTS.stamp,
+    fontSize: 10,
+    letterSpacing: 1.1,
+    color: COLORS.ash,
     textAlign: 'center',
   },
+  summaryColumn: {
+    flex: 1.15,
+    maxHeight: '100%',
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.lg,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.crimson,
+    padding: SPACING.lg,
+    gap: SPACING.sm,
+    ...SHADOWS.card,
+  },
+  caseTypeStamp: {
+    fontFamily: FONTS.stamp,
+    fontSize: 11,
+    letterSpacing: 1.2,
+    color: COLORS.crimsonSoft,
+  },
+  title: {
+    fontFamily: FONTS.titleBold,
+    fontSize: 21,
+    color: COLORS.white,
+    letterSpacing: 0.6,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: COLORS.divider,
+    marginVertical: 2,
+  },
   descriptionScroll: {
-    width: '100%',
-    maxHeight: 160,
+    flexGrow: 0,
+    flexShrink: 1,
   },
   descriptionContent: {
     paddingVertical: 4,
   },
   description: {
-    fontSize: 15,
-    lineHeight: 22,
-    color: '#DDDDDD',
-    textAlign: 'center',
+    fontFamily: FONTS.body,
+    fontSize: 13.5,
+    lineHeight: 21,
+    color: COLORS.silver,
   },
   footerContainer: {
     width: '100%',
-    alignItems: 'center',
-    marginTop: 4,
+    alignItems: 'flex-end',
+    marginTop: SPACING.xs,
   },
-  button: {
-    minWidth: 180,
-    paddingVertical: 10,
-    paddingHorizontal: 24,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-    borderRadius: 6,
-    alignItems: 'center',
+  advanceButton: {
+    minWidth: 168,
+  },
+  emptyContainer: {
+    flex: 1,
     justifyContent: 'center',
-    backgroundColor: '#1E1E1E',
+    alignItems: 'center',
+    backgroundColor: COLORS.obsidian,
+    padding: SPACING.xl,
   },
-  buttonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#FFFFFF',
+  emptyCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: RADII.lg,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.crimson,
+    backgroundColor: COLORS.surface,
+    padding: SPACING.xl,
+    alignItems: 'center',
+    gap: SPACING.md,
+    ...SHADOWS.card,
   },
 });

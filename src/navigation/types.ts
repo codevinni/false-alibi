@@ -29,20 +29,23 @@ export interface SuspectsRouteParams {
 }
 
 export interface InterrogationRouteParams {
-  suspect: Suspect;
+  suspectId?: string;
+  suspect?: Suspect;
   crimeCase?: CrimeCase;
   game?: Game;
 }
 
 export interface HistoryRouteParams {
-  suspect: Suspect;
+  suspectId?: string;
+  suspect?: Suspect;
   crimeCase?: CrimeCase;
   game?: Game;
 }
 
 export interface ResultRouteParams {
-  result: InvestigationResult;
+  result?: InvestigationResult;
   status?: GameStatus;
+  accusedSuspectId?: string;
   accusedSuspect?: Suspect;
   crimeCase?: CrimeCase;
   game?: Game;
@@ -55,14 +58,14 @@ export type RootStackParamList = {
   SuspectsScreen: SuspectsRouteParams | undefined;
   InterrogationScreen: InterrogationRouteParams;
   HistoryScreen: HistoryRouteParams;
-  ResultScreen: ResultRouteParams;
+  ResultScreen: ResultRouteParams | undefined;
   Home: undefined;
   Settings: undefined;
   Briefing: BriefingRouteParams | undefined;
   Suspects: SuspectsRouteParams | undefined;
   Interrogation: InterrogationRouteParams;
   History: HistoryRouteParams;
-  Result: ResultRouteParams;
+  Result: ResultRouteParams | undefined;
 };
 
 export interface RouteEntry<

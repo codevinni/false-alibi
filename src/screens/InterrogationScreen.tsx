@@ -1,33 +1,46 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { 
-  ScrollView, 
-  StyleSheet, 
-  Text, 
-  TouchableOpacity, 
-  View, 
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
 } from 'react-native';
-import { useGame } from '../context/GameContext';
-import { mockSuspects } from '../mocks';
-import { ScreenProps, useNavigation, useRoute } from '../navigation';
-import { audioService, useSoundHandler } from '../services/audio';
-import { useStaticImage, useSuspectAvatar } from '../services/media';
-import { voiceService } from '../services/voice';
-import { Message } from '../types/interrogation.types';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import DialogueBox from '../components/DialogueBox';
+import GameButton from '../components/GameButton';
 import ScreenBackground from '../components/ScreenBackground';
 import SuspectAvatar from '../components/SuspectAvatar';
 import TokenCounter from '../components/TokenCounter';
+import { useGame } from '../context/GameContext';
+import { ScreenProps, useNavigation, useRoute } from '../navigation';
+import { audioService, useSoundHandler } from '../services/audio';
+import { useStaticImage, useSuspectAvatar } from '../services/media';
+import { useDialogueSpeech, voiceService } from '../services/voice';
+import { COLORS, COMMON_STYLES, FONTS, RADII, SHADOWS, SPACING } from '../theme';
+import { VoiceProfile } from '../types/voice.services.types';
+import { paginateDialogue } from '../utils/dialoguePagination';
 
-/**
- * Status da voz
- * idle = parado, ninguém está falando
- * recording = jogador falando
- * waiting = pergunta enviada, aguardando a resposta do suspeito
- * playing = suspeito falando
- */
-type VoiceStatus = 'idle' | 'recording' | 'waiting' | 'playing';
+type DialoguePhase =
+  | 'input'
+  | 'detective_turn'
+  | 'waiting_reply'
+  | 'suspect_turn'
+  | 'error';
 
-// Aviso de erro
 type Notice = { text: string; isError: boolean } | null;
+
+const DETECTIVE_VOICE_PROFILE: VoiceProfile = {
+  id: 'detective-investigator',
+  gender: 'masculino',
+  personality: 'calmo',
+  age: 42,
+};
 
 export default function InterrogationScreen({
   navigation: navProp,
@@ -37,137 +50,387 @@ export default function InterrogationScreen({
   const contextRoute = useRoute<'InterrogationScreen'>();
   const navigation = navProp ?? contextNav;
   const route = routeProp ?? contextRoute;
+  const insets = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowDimensions();
   const withSound = useSoundHandler();
-  const { availableTokens, askSuspect } = useGame();
 
-  // Sem tokens, o jogador não pode fazer novas perguntas
-  const outOfTokens = availableTokens === 0;
+  const {
+    crimeCase,
+    status: gameStatus,
+    availableTokens = 0,
+    askSuspect,
+  } = useGame();
 
-  const suspect = route?.params?.suspect ?? mockSuspects[0];
-  const avatar = useSuspectAvatar(suspect, route?.params?.crimeCase);
+  const targetSuspectId =
+    route?.params?.suspectId ?? route?.params?.suspect?.id;
+  const suspect = crimeCase?.suspects.find(s => s.id === targetSuspectId);
+  const suspectId = suspect?.id;
+
+  const outOfTokens = availableTokens <= 0;
+  const avatar = useSuspectAvatar(suspect, crimeCase);
+  const detectiveImage = useStaticImage('detective');
   const background = useStaticImage('interrogation_room');
-  
-  // Exibe a conversa na tela, novas conversas são inseridas no fim da lista
-  const [messages, setMessages] = useState<Message[]>(
-    () => suspect.interrogationHistory?.messages ?? [],
-  );
 
-  // "Ouvir" reproduz a última resposta do suspeito
-  const answer = messages.filter(m => m.type === 'resposta').pop();
+  const dialogueSpeech = useDialogueSpeech();
+  const {
+    isSpeaking,
+    speak: speakDialogue,
+    stop: stopDialogueSpeech,
+  } = dialogueSpeech;
 
-  // Reserva uma voz distinta para cada suspeito do caso
-  const caseSuspects = route?.params?.crimeCase?.suspects ?? mockSuspects;
-  useEffect(() => {
-    voiceService.prepareVoices(caseSuspects).catch(() => {});
-  }, [caseSuspects]);
-
-  // Rola até a mensagem mais recente
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-
-  const [status, setStatus] = useState<VoiceStatus>('idle');
+  // Estado transitório da apresentação do diálogo (não duplica o histórico persistido)
+  const [phase, setPhase] = useState<DialoguePhase>('input');
+  const [questionInput, setQuestionInput] = useState<string>('');
+  const [questionPages, setQuestionPages] = useState<string[]>([]);
+  const [answerPages, setAnswerPages] = useState<string[]>([]);
+  const [pageIndex, setPageIndex] = useState<number>(0);
+  const [isRecording, setIsRecording] = useState<boolean>(false);
   const [notice, setNotice] = useState<Notice>(null);
+  const [errorMessage, setErrorMessage] = useState<string>('');
 
-  // Pausa a música de fundo para ouvir ou falar e volta ao terminar 
-  const musicPausedForVoice = useRef<boolean>(false);
+  // Controle de sessão assíncrona para respostas demoradas / troca de suspeito
+  const requestSessionRef = useRef<number>(0);
+  const isRequestInFlightRef = useRef<boolean>(false);
+  const pendingReplyRef = useRef<string[] | null>(null);
+  const pendingErrorRef = useRef<string | null>(null);
+  const lastSubmittedQuestionRef = useRef<string>('');
+  const phaseRef = useRef<DialoguePhase>(phase);
+  phaseRef.current = phase;
 
-  const pauseMusicForVoice = () => {
-    if (audioService.getSettings().muted) {
+  const musicPausedForSttRef = useRef<boolean>(false);
+
+  const pauseMusicForStt = useCallback(() => {
+    if (audioService.getSettings().muted || musicPausedForSttRef.current) {
       return;
     }
     audioService.pauseBackgroundMusic();
-    musicPausedForVoice.current = true;
-  };
+    musicPausedForSttRef.current = true;
+  }, []);
 
-  const resumeMusicAfterVoice = () => {
-    if (musicPausedForVoice.current) {
-      musicPausedForVoice.current = false;
-      audioService.resumeBackgroundMusic();
+  const resumeMusicAfterStt = useCallback(() => {
+    if (!musicPausedForSttRef.current) {
+      return;
+    }
+    musicPausedForSttRef.current = false;
+    audioService.resumeBackgroundMusic();
+  }, []);
+
+  // Animação sutil de foco/sobreposição: 0 = Detetive ativo, 1 = Suspeito ativo
+  const isSuspectFocused =
+    phase === 'suspect_turn' || phase === 'waiting_reply';
+  const focusAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(focusAnim, {
+      toValue: isSuspectFocused ? 1 : 0,
+      duration: 240,
+      useNativeDriver: true,
+    }).start();
+  }, [isSuspectFocused, focusAnim]);
+
+  const suspectScale = focusAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.93, 1.05],
+  });
+  const suspectTranslateY = focusAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [6, -6],
+  });
+  const suspectOpacity = focusAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.55, 1],
+  });
+
+  const detectiveScale = focusAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1.05, 0.93],
+  });
+  const detectiveTranslateY = focusAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-6, 6],
+  });
+  const detectiveOpacity = focusAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0.55],
+  });
+
+  // Reserva uma voz distinta para cada suspeito do caso real
+  const caseSuspects = crimeCase?.suspects;
+  useEffect(() => {
+    if (!caseSuspects || caseSuspects.length === 0) {
+      return;
+    }
+    voiceService.prepareVoices(caseSuspects).catch(() => {});
+  }, [caseSuspects]);
+
+  // Encerra áudio e limpa estado transitório ao trocar de suspeito ou desmontar
+  useEffect(() => {
+    requestSessionRef.current += 1;
+    isRequestInFlightRef.current = false;
+    pendingReplyRef.current = null;
+    pendingErrorRef.current = null;
+    stopDialogueSpeech();
+    voiceService.stopListening().catch(() => {});
+    resumeMusicAfterStt();
+    setPhase('input');
+    setQuestionPages([]);
+    setAnswerPages([]);
+    setPageIndex(0);
+    setNotice(null);
+    setErrorMessage('');
+    setIsRecording(false);
+  }, [suspectId, stopDialogueSpeech, resumeMusicAfterStt]);
+
+  useEffect(() => {
+    return () => {
+      requestSessionRef.current += 1;
+      isRequestInFlightRef.current = false;
+      stopDialogueSpeech();
+      voiceService.stopListening().catch(() => {});
+      resumeMusicAfterStt();
+    };
+  }, [stopDialogueSpeech, resumeMusicAfterStt]);
+
+  const suspectVoiceProfile = useMemo<VoiceProfile | null>(() => {
+    if (!suspect) {
+      return null;
+    }
+    return {
+      id: suspect.id,
+      gender: suspect.gender,
+      personality: suspect.personality,
+      age: suspect.age,
+    };
+  }, [suspect]);
+
+  // Texto e perfil vocal atualmente exibidos na caixa de diálogo
+  const activeDialogueText = useMemo(() => {
+    if (phase === 'detective_turn') {
+      return questionPages[pageIndex] ?? '';
+    }
+    if (phase === 'suspect_turn') {
+      return answerPages[pageIndex] ?? '';
+    }
+    return '';
+  }, [phase, questionPages, answerPages, pageIndex]);
+
+  const activeVoiceProfile = useMemo<VoiceProfile | null>(() => {
+    if (phase === 'detective_turn') {
+      return DETECTIVE_VOICE_PROFILE;
+    }
+    if (phase === 'suspect_turn') {
+      return suspectVoiceProfile;
+    }
+    return null;
+  }, [phase, suspectVoiceProfile]);
+
+  // Sincronização automática do TTS com a fala atualmente exibida (sem auto-avanço)
+  useEffect(() => {
+    if (
+      (phase !== 'detective_turn' && phase !== 'suspect_turn') ||
+      !activeDialogueText ||
+      !activeVoiceProfile
+    ) {
+      return;
+    }
+
+    speakDialogue(activeDialogueText, activeVoiceProfile);
+  }, [phase, pageIndex, activeDialogueText, activeVoiceProfile, speakDialogue]);
+
+  // Fluxo único para envio de perguntas (texto digitado ou voz confirmada)
+  const submitQuestion = async (rawQuestion: string) => {
+    const trimmed = rawQuestion.trim();
+    if (
+      !suspect ||
+      !trimmed ||
+      outOfTokens ||
+      isRecording ||
+      isRequestInFlightRef.current
+    ) {
+      return;
+    }
+
+    stopDialogueSpeech();
+
+    const qPages = paginateDialogue(trimmed);
+    if (qPages.length === 0) {
+      return;
+    }
+
+    const sessionId = ++requestSessionRef.current;
+    isRequestInFlightRef.current = true;
+    pendingReplyRef.current = null;
+    pendingErrorRef.current = null;
+    lastSubmittedQuestionRef.current = trimmed;
+
+    setNotice(null);
+    setErrorMessage('');
+    setQuestionInput('');
+    setQuestionPages(qPages);
+    setAnswerPages([]);
+    setPageIndex(0);
+    // Primeiro exibe a fala do Detetive; resposta do suspeito virá no turno seguinte
+    setPhase('detective_turn');
+
+    try {
+      const reply = (await askSuspect(suspect.id, trimmed)).trim();
+      if (requestSessionRef.current !== sessionId) {
+        return;
+      }
+
+      const rPages = paginateDialogue(reply);
+      if (rPages.length === 0) {
+        const emptyMsg = 'O suspeito permaneceu em silêncio.';
+        pendingErrorRef.current = emptyMsg;
+        if (phaseRef.current === 'waiting_reply') {
+          setErrorMessage(emptyMsg);
+          setPhase('error');
+        }
+        return;
+      }
+
+      pendingReplyRef.current = rPages;
+
+      // Se o jogador já avançou além da fala do detetive e está aguardando, abre a resposta
+      if (phaseRef.current === 'waiting_reply') {
+        setAnswerPages(rPages);
+        setPageIndex(0);
+        setPhase('suspect_turn');
+      }
+    } catch (error) {
+      if (requestSessionRef.current !== sessionId) {
+        return;
+      }
+      const errText =
+        error instanceof Error ? error.message : String(error);
+      pendingErrorRef.current = errText;
+      if (phaseRef.current === 'waiting_reply') {
+        setQuestionInput(lastSubmittedQuestionRef.current);
+        setErrorMessage(errText);
+        setPhase('error');
+      }
+    } finally {
+      if (requestSessionRef.current === sessionId) {
+        isRequestInFlightRef.current = false;
+      }
     }
   };
 
-  const stopVoice = () => {
-    voiceService.stopSpeaking().catch(() => {});
-    voiceService.stopListening().catch(() => {});
+  const handleSendText = () => {
+    submitQuestion(questionInput);
   };
 
-  // Pausa o áudio ou a gravação e retoma a música
-  useEffect(() => {
-    return () => {
-      stopVoice();
-      resumeMusicAfterVoice();
-    };
-  }, []);
-
-  // Transcreve a pergunta, envia ao suspeito e mostra a resposta
-  const handleSpeak = async () => {
-    if (status === 'recording') {
+  // Opção de áudio (STT): transcreve e exibe no campo para o jogador confirmar/enviar
+  const handleRecordVoice = async () => {
+    if (isRecording) {
       await voiceService.stopListening();
       return;
     }
-    if (outOfTokens) {
+    if (outOfTokens || phase !== 'input' || isRequestInFlightRef.current) {
       return;
     }
 
+    stopDialogueSpeech();
     setNotice(null);
-    setStatus('recording');
-    pauseMusicForVoice();
+    setIsRecording(true);
+    pauseMusicForStt();
 
     try {
-      const text = await voiceService.listen();
+      const text = (await voiceService.listen()).trim();
       if (!text) {
         setNotice({
-          text: 'Não consegui ouvir, tente de novo',
+          text: 'Não consegui ouvir, tente de novo.',
           isError: false,
         });
         return;
       }
-      setMessages(prev => [...prev, { type: 'pergunta', content: text }]);
 
-      setStatus('waiting');
-      const reply = (await askSuspect(suspect.id, text)).trim();
-      if (reply) {
-        setMessages(prev => [...prev, { type: 'resposta', content: reply }]);
-      } else {
-        setNotice({ text: 'O suspeito não respondeu', isError: false });
-      }
-    } catch (error) {
-      setNotice({ text: `Erro: ${String(error)}`, isError: true });
-    } finally {
-      resumeMusicAfterVoice();
-      setStatus('idle');
-    }
-  };
-
-  // Reproduz a resposta do suspeito
-  const handleListen = async () => {
-    if (status === 'playing') {
-      await voiceService.stopSpeaking();
-      return;
-    }
-
-    setNotice(null);
-    setStatus('playing');
-    pauseMusicForVoice();
-
-    try {
-      if (!answer) {
-        return;
-      }
-      await voiceService.speak(answer.content, {
-        id: suspect.id,
-        gender: suspect.gender,
-        personality: suspect.personality,
-        age: suspect.age,
+      setQuestionInput(text);
+      setNotice({
+        text: 'Pergunta transcrita. Confira o texto e toque em "Enviar".',
+        isError: false,
       });
     } catch (error) {
       setNotice({ text: `Erro: ${String(error)}`, isError: true });
     } finally {
-      resumeMusicAfterVoice();
-      setStatus('idle');
+      resumeMusicAfterStt();
+      setIsRecording(false);
+    }
+  };
+
+  // Avanço manual da caixa de diálogo: SEMPRE interrompe o TTS imediatamente
+  const handleAdvanceDialogue = () => {
+    stopDialogueSpeech();
+
+    if (phase === 'detective_turn') {
+      if (pageIndex < questionPages.length - 1) {
+        setPageIndex(prev => prev + 1);
+        return;
+      }
+
+      if (pendingErrorRef.current) {
+        setQuestionInput(lastSubmittedQuestionRef.current);
+        setErrorMessage(pendingErrorRef.current);
+        setPhase('error');
+        return;
+      }
+
+      if (pendingReplyRef.current && pendingReplyRef.current.length > 0) {
+        setAnswerPages(pendingReplyRef.current);
+        setPageIndex(0);
+        setPhase('suspect_turn');
+        return;
+      }
+
+      if (isRequestInFlightRef.current) {
+        setPhase('waiting_reply');
+        return;
+      }
+
+      setPhase('input');
+      return;
+    }
+
+    if (phase === 'suspect_turn') {
+      if (pageIndex < answerPages.length - 1) {
+        setPageIndex(prev => prev + 1);
+        return;
+      }
+
+      if (gameStatus === 'derrota' && outOfTokens) {
+        navigation.navigate('ResultScreen');
+        return;
+      }
+
+      setAnswerPages([]);
+      setQuestionPages([]);
+      setPageIndex(0);
+      setPhase('input');
+      return;
+    }
+
+    if (phase === 'error') {
+      setErrorMessage('');
+      setPhase('input');
+    }
+  };
+
+  const handleToggleSpeech = () => {
+    if (isSpeaking) {
+      stopDialogueSpeech();
+      return;
+    }
+    if (activeDialogueText && activeVoiceProfile) {
+      speakDialogue(activeDialogueText, activeVoiceProfile);
     }
   };
 
   const handleGoBack = () => {
+    requestSessionRef.current += 1;
+    isRequestInFlightRef.current = false;
+    stopDialogueSpeech();
+    voiceService.stopListening().catch(() => {});
+    resumeMusicAfterStt();
     if (navigation.canGoBack()) {
       navigation.goBack();
     } else {
@@ -175,122 +438,292 @@ export default function InterrogationScreen({
     }
   };
 
-  const isRecording = status === 'recording';
-  const isWaiting = status === 'waiting';
-  const isPlaying = status === 'playing';
+  const handleOpenHistory = () => {
+    if (!suspect) {
+      return;
+    }
+    stopDialogueSpeech();
+    voiceService.stopListening().catch(() => {});
+    resumeMusicAfterStt();
+    navigation.navigate('HistoryScreen', { suspectId: suspect.id });
+  };
 
-  // Mensagem de status do áudio ou gravação no fim da tela
-  let statusText =
-    'Toque em "Falar" para perguntar ou em "Ouvir" para escutar o suspeito';
-  if (isRecording) {
-    statusText = 'Ouvindo você... fale agora';
-  } else if (isWaiting) {
-    statusText = `${suspect.name} está pensando...`;
-  } else if (isPlaying) {
-    statusText = `${suspect.name} está falando...`;
-  } else if (notice) {
-    statusText = notice.text;
-  } else if (outOfTokens) {
-    statusText = 'Seus tokens acabaram: não é possível fazer novas perguntas';
+  const handleGoToResult = () => {
+    stopDialogueSpeech();
+    voiceService.stopListening().catch(() => {});
+    resumeMusicAfterStt();
+    navigation.navigate('ResultScreen');
+  };
+
+  if (!crimeCase || !suspect) {
+    return (
+      <ScreenBackground
+        source={background}
+        overlayOpacity={0.7}
+        style={styles.emptyContainer}
+      >
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>Interrogatório indisponível</Text>
+          <Text style={styles.statusText}>
+            Não foi possível localizar o suspeito no caso atual.
+          </Text>
+          <GameButton
+            label="↩ Voltar"
+            variant="secondary"
+            compact={true}
+            onPress={handleGoBack}
+          />
+        </View>
+      </ScreenBackground>
+    );
   }
 
-  // "Falar" continua ativo durante a gravação para poder parar
-  const speakDisabled =
-    isPlaying || isWaiting || (outOfTokens && !isRecording);
+  const characterSize = Math.round(
+    Math.min(182, Math.max(112, screenHeight * 0.46)),
+  );
+  const persistedCount = suspect.interrogationHistory?.messages?.length ?? 0;
+
+  let inputStatusText =
+    'Digite sua pergunta ou toque em "🎙 Falar" para usar o microfone.';
+  if (isRecording) {
+    inputStatusText = 'Ouvindo você... fale agora';
+  } else if (notice) {
+    inputStatusText = notice.text;
+  } else if (outOfTokens) {
+    inputStatusText =
+      'Seus tokens acabaram: não é possível fazer novas perguntas.';
+  }
+
+  const sendDisabled =
+    isRecording ||
+    outOfTokens ||
+    isRequestInFlightRef.current ||
+    questionInput.trim().length === 0;
+  const micDisabled =
+    (outOfTokens && !isRecording) || isRequestInFlightRef.current;
+
+  const isLastSuspectPage = pageIndex >= answerPages.length - 1;
+  const suspectActionLabel = !isLastSuspectPage
+    ? 'Avançar ›'
+    : gameStatus === 'derrota' && outOfTokens
+      ? 'Ver resultado ›'
+      : 'Perguntar mais ›';
 
   return (
     <ScreenBackground
       source={background}
-      overlayOpacity={0.1}
-      style={styles.container}
+      overlayOpacity={0.22}
+      style={[
+        styles.container,
+        {
+          paddingLeft: Math.max(SPACING.lg, insets.left),
+          paddingRight: Math.max(SPACING.lg, insets.right),
+          paddingTop: Math.max(SPACING.sm, insets.top),
+          paddingBottom: Math.max(SPACING.sm, insets.bottom),
+        },
+      ]}
     >
-      <View style={styles.topBar}>
-        <TokenCounter />
-      </View>
+      <KeyboardAvoidingView
+        style={styles.keyboardWrapper}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        {/* Barra superior: limitador de tokens à esquerda, histórico e voltar à direita */}
+        <View style={styles.topBar}>
+          <TokenCounter />
 
-      <View style={styles.contentContainer}>
-        <ScrollView
-          ref={scrollRef}
-          style={styles.infoScroll}
-          contentContainerStyle={styles.infoContent}
-          onContentSizeChange={() =>
-            scrollRef.current?.scrollToEnd({ animated: true })
-          }
-        >
-          <Text style={styles.title}>Sala de Interrogatório</Text>
-
-          <View style={styles.suspectRow}>
-            <SuspectAvatar source={avatar} name={suspect.name} size={72} />
-            <View style={styles.suspectBox}>
-              <Text style={styles.suspectLabel}>
-                Suspeito em interrogatório:
-              </Text>
-              <Text style={styles.suspectName}>{suspect.name}</Text>
-            </View>
+          <View style={styles.topActions}>
+            {persistedCount > 0 ? (
+              <GameButton
+                label="Histórico"
+                variant="ghost"
+                compact={true}
+                onPress={handleOpenHistory}
+              />
+            ) : null}
+            <GameButton
+              label="↩ Voltar"
+              variant="ghost"
+              compact={true}
+              onPress={handleGoBack}
+            />
           </View>
-
-          {messages.length === 0 ? (
-            <View style={styles.messageBox}>
-              <Text style={styles.messageText}>Nenhuma pergunta ainda.</Text>
-            </View>
-          ) : (
-            messages.map((message, index) => (
-              <View key={`${index}-${message.type}`} style={styles.messageBox}>
-                <Text style={styles.messageLabel}>
-                  {message.type === 'pergunta' ? 'PERGUNTA:' : 'RESPOSTA:'}
-                </Text>
-                <Text style={styles.messageText}>{message.content}</Text>
-              </View>
-            ))
-          )}
-
-          <Text
-            style={[
-              styles.statusText,
-              status === 'idle' &&
-                (notice ? notice.isError : outOfTokens) &&
-                styles.statusTextError,
-            ]}
-          >
-            {statusText}
-          </Text>
-        </ScrollView>
-
-        <View style={styles.actionsColumn}>
-          <TouchableOpacity
-            style={[
-              styles.button,
-              (isRecording || isWaiting) && styles.buttonDisabled,
-            ]}
-            {...withSound(handleListen)}
-            disabled={isRecording || isWaiting}
-            accessibilityRole="button"
-          >
-            <Text style={styles.buttonText}>
-              {isPlaying ? 'Parar de ouvir' : 'Ouvir'}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.button, speakDisabled && styles.buttonDisabled]}
-            {...withSound(handleSpeak)}
-            disabled={speakDisabled}
-            accessibilityRole="button"
-          >
-            <Text style={styles.buttonText}>
-              {isRecording ? 'Parar de falar' : 'Falar'}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.button}
-            {...withSound(handleGoBack)}
-            accessibilityRole="button"
-          >
-            <Text style={styles.buttonText}>Voltar</Text>
-          </TouchableOpacity>
         </View>
-      </View>
+
+        {/* Palco dos personagens: Suspeito à esquerda, Detetive à direita */}
+        <View style={styles.stage} pointerEvents="none">
+          <Animated.View
+            style={[
+              styles.characterSlot,
+              isSuspectFocused ? styles.characterFront : styles.characterBack,
+              {
+                opacity: suspectOpacity,
+                transform: [
+                  { translateY: suspectTranslateY },
+                  { scale: suspectScale },
+                ],
+              },
+            ]}
+          >
+            <SuspectAvatar
+              source={avatar}
+              name={suspect.name}
+              size={characterSize}
+            />
+          </Animated.View>
+
+          <Animated.View
+            style={[
+              styles.characterSlot,
+              !isSuspectFocused ? styles.characterFront : styles.characterBack,
+              {
+                opacity: detectiveOpacity,
+                transform: [
+                  { translateY: detectiveTranslateY },
+                  { scale: detectiveScale },
+                ],
+              },
+            ]}
+          >
+            <Image
+              source={detectiveImage}
+              resizeMode="contain"
+              style={{ width: characterSize, height: characterSize }}
+              accessible={true}
+              accessibilityLabel="Detetive investigador"
+            />
+          </Animated.View>
+        </View>
+
+        {/* Área inferior: Caixa de entrada de pergunta ou Caixa de diálogo em turnos */}
+        <View style={styles.dialogueDock}>
+          {phase === 'input' ? (
+            <View style={styles.inputBox}>
+              <View style={styles.inputHeader}>
+                <View style={styles.speakerGroup}>
+                  <View style={styles.detectiveDot} />
+                  <Text style={styles.speakerName}>DETETIVE</Text>
+                  <Text style={styles.targetHint}>
+                    → {suspect.name}
+                  </Text>
+                </View>
+
+                <Text
+                  style={[
+                    styles.statusText,
+                    (notice?.isError || outOfTokens) && styles.statusTextError,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {inputStatusText}
+                </Text>
+              </View>
+
+              {gameStatus === 'derrota' && outOfTokens ? (
+                <GameButton
+                  label="Ver resultado"
+                  variant="primary"
+                  compact={true}
+                  onPress={handleGoToResult}
+                  style={styles.resultButton}
+                />
+              ) : (
+                <View style={styles.inputRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.micButton,
+                      isRecording && styles.micButtonActive,
+                      micDisabled && COMMON_STYLES.disabled,
+                    ]}
+                    {...withSound(handleRecordVoice)}
+                    disabled={micDisabled}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      isRecording ? 'Parar gravação' : 'Perguntar por voz'
+                    }
+                  >
+                    <Text style={styles.micButtonText}>
+                      {isRecording ? '■ Parar' : '🎙 Falar'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TextInput
+                    style={styles.textInput}
+                    value={questionInput}
+                    onChangeText={setQuestionInput}
+                    placeholder="Pergunte..."
+                    placeholderTextColor={COLORS.ash}
+                    editable={!outOfTokens && !isRecording}
+                    returnKeyType="send"
+                    onSubmitEditing={handleSendText}
+                  />
+
+                  <TouchableOpacity
+                    style={[
+                      styles.sendButton,
+                      sendDisabled && COMMON_STYLES.disabled,
+                    ]}
+                    {...withSound(handleSendText)}
+                    disabled={sendDisabled}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.sendButtonText}>Enviar</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          ) : null}
+
+          {phase === 'detective_turn' ? (
+            <DialogueBox
+              speakerName="DETETIVE"
+              speakerRole="detective"
+              text={activeDialogueText}
+              pageIndex={pageIndex}
+              totalPages={questionPages.length}
+              actionLabel="Avançar ›"
+              onAction={handleAdvanceDialogue}
+              isSpeaking={isSpeaking}
+              onToggleSpeech={handleToggleSpeech}
+            />
+          ) : null}
+
+          {phase === 'waiting_reply' ? (
+            <DialogueBox
+              speakerName={suspect.name.toUpperCase()}
+              speakerRole="suspect"
+              text={`${suspect.name} está pensando...`}
+              actionLabel="Aguarde..."
+              onAction={() => {}}
+              actionDisabled={true}
+              isLoading={true}
+            />
+          ) : null}
+
+          {phase === 'suspect_turn' ? (
+            <DialogueBox
+              speakerName={suspect.name.toUpperCase()}
+              speakerRole="suspect"
+              text={activeDialogueText}
+              pageIndex={pageIndex}
+              totalPages={answerPages.length}
+              actionLabel={suspectActionLabel}
+              onAction={handleAdvanceDialogue}
+              isSpeaking={isSpeaking}
+              onToggleSpeech={handleToggleSpeech}
+            />
+          ) : null}
+
+          {phase === 'error' ? (
+            <DialogueBox
+              speakerName="INTERROGATÓRIO"
+              speakerRole="system"
+              text={errorMessage || 'Não foi possível obter resposta do suspeito.'}
+              actionLabel="Tentar novamente"
+              onAction={handleAdvanceDialogue}
+            />
+          ) : null}
+        </View>
+      </KeyboardAvoidingView>
     </ScreenBackground>
   );
 }
@@ -298,115 +731,166 @@ export default function InterrogationScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: COLORS.background,
+  },
+  keyboardWrapper: {
+    flex: 1,
+    width: '100%',
+    justifyContent: 'space-between',
+  },
+  emptyContainer: {
+    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#121212',
-    padding: 16,
+    padding: SPACING.xl,
   },
-  // HUD de tokens acima do painel, alinhado à direita
+  emptyCard: {
+    maxWidth: 420,
+    width: '100%',
+    borderRadius: RADII.lg,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.crimson,
+    backgroundColor: COLORS.surfaceTranslucent,
+    padding: SPACING.xl,
+    alignItems: 'center',
+    gap: SPACING.md,
+    ...SHADOWS.card,
+  },
+  emptyTitle: {
+    fontFamily: FONTS.titleBold,
+    fontSize: 20,
+    color: COLORS.white,
+    textAlign: 'center',
+  },
   topBar: {
     width: '100%',
-    maxWidth: 720,
-    alignItems: 'flex-end',
-    marginBottom: 8,
-  },
-  contentContainer: {
-    width: '100%',
-    maxWidth: 720,
-    maxHeight: '100%',
-    // encolhe para caber com o HUD acima
-    flexShrink: 1,
     flexDirection: 'row',
-    borderWidth: 1,
-    borderColor: '#444444',
-    borderRadius: 6,
-    backgroundColor: 'rgba(20, 20, 20, 0.86)',
-    padding: 16,
-    gap: 20,
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    zIndex: 10,
   },
-  infoScroll: {
+  topActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  stage: {
     flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    paddingHorizontal: SPACING.md,
+    marginBottom: -12,
   },
-  infoContent: {
+  characterSlot: {
     alignItems: 'center',
-    gap: 10,
+    justifyContent: 'flex-end',
   },
-  actionsColumn: {
-    width: 200,
-    justifyContent: 'center',
-    gap: 10,
+  characterFront: {
+    zIndex: 2,
   },
-  title: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#F5F5F5',
-    textAlign: 'center',
+  characterBack: {
+    zIndex: 1,
   },
-  suspectRow: {
+  dialogueDock: {
     width: '100%',
+    zIndex: 5,
+  },
+  inputBox: {
+    width: '100%',
+    borderRadius: RADII.lg,
+    borderTopWidth: 3,
+    borderTopColor: COLORS.paper,
+    backgroundColor: 'rgba(12, 12, 13, 0.94)',
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    gap: SPACING.sm,
+    ...SHADOWS.card,
+  },
+  inputHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
+    justifyContent: 'space-between',
+    gap: SPACING.md,
   },
-  suspectBox: {
-    flexShrink: 1,
-    alignItems: 'flex-start',
-    gap: 2,
+  speakerGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    flexShrink: 0,
   },
-  suspectLabel: {
-    fontSize: 13,
-    color: '#AAAAAA',
-  },
-  suspectName: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-  },
-  messageBox: {
-    width: '100%',
-    borderWidth: 1,
-    borderColor: '#333333',
+  detectiveDot: {
+    width: 7,
+    height: 7,
     borderRadius: 4,
-    backgroundColor: 'rgba(34, 34, 34, 0.9)',
-    padding: 10,
-    gap: 4,
+    backgroundColor: COLORS.paper,
   },
-  messageLabel: {
+  speakerName: {
+    fontFamily: FONTS.titleBold,
     fontSize: 13,
-    fontWeight: 'bold',
-    color: '#E0E0E0',
+    letterSpacing: 1,
+    color: COLORS.paper,
   },
-  messageText: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: '#CCCCCC',
+  targetHint: {
+    fontFamily: FONTS.stamp,
+    fontSize: 10,
+    color: COLORS.ash,
   },
   statusText: {
-    fontSize: 13,
-    color: '#AAAAAA',
-    textAlign: 'center',
+    flex: 1,
+    fontFamily: FONTS.body,
+    fontSize: 11.5,
+    color: COLORS.ash,
+    textAlign: 'right',
   },
   statusTextError: {
-    color: '#EF9A9A',
+    color: COLORS.dangerSoft,
   },
-  button: {
-    width: '100%',
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-    borderRadius: 6,
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  micButton: {
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1E1E1E',
   },
-  buttonDisabled: {
-    opacity: 0.4,
+  micButtonActive: {
+    backgroundColor: COLORS.crimson,
   },
-  buttonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#FFFFFF',
+  micButtonText: {
+    fontFamily: FONTS.bodyBold,
+    fontSize: 12,
+    color: COLORS.white,
+  },
+  textInput: {
+    flex: 1,
+    borderBottomWidth: 1.5,
+    borderBottomColor: COLORS.graphite,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.obsidian,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    color: COLORS.white,
+  },
+  sendButton: {
+    ...COMMON_STYLES.primaryButton,
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+  },
+  sendButtonText: {
+    fontFamily: FONTS.titleBold,
+    fontSize: 13,
+    color: COLORS.white,
+  },
+  resultButton: {
+    alignSelf: 'center',
+    minWidth: 180,
   },
 });

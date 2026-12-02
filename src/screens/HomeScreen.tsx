@@ -1,33 +1,55 @@
-import React from 'react';
-import {
-  BackHandler,
-  Image,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { ScreenProps, useNavigation } from '../navigation';
-import { useBackgroundMusic, useSoundHandler } from '../services/audio';
-import { useStaticImage } from '../services/media';
+import React, { useState } from 'react';
+import { BackHandler, Image, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import GameButton from '../components/GameButton';
 import ScreenBackground from '../components/ScreenBackground';
+import { useGame } from '../context/GameContext';
+import { ScreenProps, useNavigation } from '../navigation';
+import { useBackgroundMusic } from '../services/audio';
+import { useStaticImage } from '../services/media';
+import { COLORS, FONTS, RADII, SHADOWS, SPACING } from '../theme';
 
-export default function HomeScreen({ navigation: navProp }: ScreenProps<'HomeScreen'>) {
+export default function HomeScreen({
+  navigation: navProp,
+}: ScreenProps<'HomeScreen'>) {
   const contextNav = useNavigation();
   const navigation = navProp ?? contextNav;
-  const withSound = useSoundHandler();
+  const insets = useSafeAreaInsets();
+  const { crimeCase, status, startNewCase } = useGame();
+
+  const [isStarting, setIsStarting] = useState(false);
 
   useBackgroundMusic('main_theme');
-  // O fundo já traz o detetive (à esquerda) e o quadro de investigação
-  // (à direita); o menu fica num painel à direita.
+  // O detetive ocupa a metade esquerda de home_background; o menu permanece à direita.
   const background = useStaticImage('home_background');
   const logo = useStaticImage('logo');
 
-  const handlePlay = () => {
-    navigation.navigate('BriefingScreen');
+  const hasSavedGame = status === 'em_andamento' && Boolean(crimeCase);
+
+  const handleContinue = () => {
+    if (!hasSavedGame || isStarting) {
+      return;
+    }
+    navigation.navigate('SuspectsScreen');
+  };
+
+  const handleNewCase = async () => {
+    if (isStarting) {
+      return;
+    }
+    setIsStarting(true);
+    try {
+      await startNewCase();
+      navigation.navigate('BriefingScreen');
+    } finally {
+      setIsStarting(false);
+    }
   };
 
   const handleSettings = () => {
+    if (isStarting) {
+      return;
+    }
     navigation.navigate('SettingsScreen');
   };
 
@@ -38,8 +60,15 @@ export default function HomeScreen({ navigation: navProp }: ScreenProps<'HomeScr
   return (
     <ScreenBackground
       source={background}
-      overlayOpacity={0.1}
-      style={styles.container}
+      overlayOpacity={0.14}
+      style={[
+        styles.container,
+        {
+          paddingRight: Math.max(24, insets.right + 16),
+          paddingTop: Math.max(12, insets.top),
+          paddingBottom: Math.max(12, insets.bottom),
+        },
+      ]}
     >
       <View style={styles.menuPanel}>
         <View style={styles.headerContainer}>
@@ -49,32 +78,50 @@ export default function HomeScreen({ navigation: navProp }: ScreenProps<'HomeScr
             resizeMode="contain"
             accessibilityLabel="False Alibi"
           />
+          <Text style={styles.tagline}>Arquivo Confidencial</Text>
+          {hasSavedGame && crimeCase ? (
+            <Text style={styles.activeCaseHint} numberOfLines={1}>
+              Em aberto: {crimeCase.title}
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.menuContainer}>
-          <TouchableOpacity
-            style={styles.button}
-            {...withSound(handlePlay)}
-            accessibilityRole="button"
-          >
-            <Text style={styles.buttonText}>Jogar</Text>
-          </TouchableOpacity>
+          {hasSavedGame && (
+            <GameButton
+              label="Continuar"
+              variant="primary"
+              onPress={handleContinue}
+              disabled={isStarting}
+              style={styles.menuButton}
+            />
+          )}
 
-          <TouchableOpacity
-            style={styles.button}
-            {...withSound(handleSettings)}
-            accessibilityRole="button"
-          >
-            <Text style={styles.buttonText}>Configurações</Text>
-          </TouchableOpacity>
+          <GameButton
+            label="Novo Caso"
+            variant={hasSavedGame ? 'secondary' : 'primary'}
+            onPress={handleNewCase}
+            loading={isStarting}
+            loadingLabel="Gerando caso..."
+            disabled={isStarting}
+            style={styles.menuButton}
+          />
 
-          <TouchableOpacity
-            style={styles.button}
-            {...withSound(handleExit)}
-            accessibilityRole="button"
-          >
-            <Text style={styles.buttonText}>Sair</Text>
-          </TouchableOpacity>
+          <GameButton
+            label="Configurações"
+            variant="secondary"
+            onPress={handleSettings}
+            disabled={isStarting}
+            style={styles.menuButton}
+          />
+
+          <GameButton
+            label="Sair"
+            variant="ghost"
+            onPress={handleExit}
+            disabled={isStarting}
+            style={styles.menuButton}
+          />
         </View>
       </View>
     </ScreenBackground>
@@ -84,54 +131,52 @@ export default function HomeScreen({ navigation: navProp }: ScreenProps<'HomeScr
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    // menu à direita, centralizado na vertical; detetive fica visível à esquerda
     justifyContent: 'center',
     alignItems: 'flex-end',
-    backgroundColor: '#121212',
-    paddingRight: '5%',
+    backgroundColor: COLORS.background,
   },
   menuPanel: {
-    width: '34%',
+    width: '36%',
     minWidth: 260,
     maxWidth: 340,
     alignItems: 'center',
-    paddingVertical: 24,
-    paddingHorizontal: 20,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(224, 224, 224, 0.25)',
-    // painel escuro para o menu ficar legível sobre o quadro
-    backgroundColor: 'rgba(10, 8, 7, 0.78)',
+    paddingVertical: SPACING.lg,
+    paddingHorizontal: SPACING.xl,
+    borderRadius: RADII.lg,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.crimson,
+    backgroundColor: 'rgba(12, 12, 13, 0.84)',
+    ...SHADOWS.card,
   },
   headerContainer: {
-    marginBottom: 18,
+    marginBottom: SPACING.md,
     alignItems: 'center',
+    width: '100%',
   },
-  // logo 900x537 (proporção ~1.68:1); largura e altura explícitas
   logo: {
-    width: 230,
-    height: 138,
+    width: 204,
+    height: 120,
+  },
+  tagline: {
+    fontFamily: FONTS.script,
+    fontSize: 20,
+    color: COLORS.paper,
+    marginTop: -6,
+  },
+  activeCaseHint: {
+    fontFamily: FONTS.stamp,
+    fontSize: 10,
+    letterSpacing: 0.6,
+    color: COLORS.crimsonSoft,
+    marginTop: 4,
+    textAlign: 'center',
   },
   menuContainer: {
     width: '100%',
-    maxWidth: 280,
     alignItems: 'center',
-    gap: 14,
+    gap: 10,
   },
-  button: {
+  menuButton: {
     width: '100%',
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(30, 30, 30, 0.85)',
-  },
-  buttonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#FFFFFF',
   },
 });

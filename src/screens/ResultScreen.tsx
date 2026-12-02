@@ -1,23 +1,30 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Image,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { mockCrimeCase, mockGameDefeat, mockGameVictory } from '../mocks';
+import GameButton from '../components/GameButton';
+import SuspectAvatar from '../components/SuspectAvatar';
+import { useGame } from '../context/GameContext';
 import { ScreenProps, useNavigation, useRoute } from '../navigation';
 import {
   useBackgroundMusic,
   useSoundEffectOnMount,
-  useSoundHandler,
 } from '../services/audio';
 import { useStaticImage, useSuspectAvatar } from '../services/media';
-import SuspectAvatar from '../components/SuspectAvatar';
+import { COLORS, FONTS, RADII, SHADOWS, SPACING } from '../theme';
+
+function formatElapsedTime(totalSeconds: number): string {
+  const safeSeconds = Math.max(0, Math.floor(totalSeconds));
+  const minutes = Math.floor(safeSeconds / 60);
+  const seconds = safeSeconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
 
 export default function ResultScreen({
   navigation: navProp,
@@ -28,42 +35,62 @@ export default function ResultScreen({
   const navigation = navProp ?? contextNav;
   const route = routeProp ?? contextRoute;
 
-  const resultParam = route?.params?.result;
-  const statusParam = route?.params?.status;
-  const isVictory = resultParam === 'victory' || statusParam === 'vitoria';
-  const withSound = useSoundHandler();
+  const {
+    crimeCase,
+    status,
+    availableTokens,
+    spentTokens,
+    elapsedTime,
+    clearCase,
+    startNewCase,
+  } = useGame();
+
+  const [isBusy, setIsBusy] = useState<'home' | 'new_case' | null>(null);
+
+  const isVictory =
+    status === 'vitoria' ||
+    (status !== 'derrota' && route?.params?.result === 'victory');
 
   // Para a música para destacar o efeito de vitória/derrota
   useBackgroundMusic(null);
   // Atraso para não encavalar com o som de acusação da tela anterior
   useSoundEffectOnMount(isVictory ? 'victory' : 'defeat', 700);
 
-  const fallbackGame = isVictory ? mockGameVictory : mockGameDefeat;
-  const crimeCase =
-    route?.params?.crimeCase ?? fallbackGame.crimeCase ?? mockCrimeCase;
-  const accusedSuspect = route?.params?.accusedSuspect;
+  const accusedSuspectId =
+    route?.params?.accusedSuspectId ?? route?.params?.accusedSuspect?.id;
+  const accusedSuspect = crimeCase?.suspects.find(
+    s => s.id === accusedSuspectId,
+  );
+  const outOfTokensDefeat =
+    !isVictory && !accusedSuspect && (availableTokens ?? 0) <= 0;
 
   const banner = useStaticImage(isVictory ? 'victory_banner' : 'defeat_banner');
   const accusedAvatar = useSuspectAvatar(
-    accusedSuspect ?? crimeCase.culprit,
+    accusedSuspect ?? crimeCase?.culprit,
     crimeCase,
   );
 
-  // Textos do painel da direita (os banners novos não trazem texto)
   const titleText = isVictory ? 'CASO SOLUCIONADO!' : 'DERROTA!';
-  const stampText = isVictory ? 'INVESTIGAÇÃO CONCLUÍDA' : 'CASO ARQUIVADO';
-  const feedbackMessage = isVictory
-    ? 'A verdade sempre deixa rastros. Você soube encontrá-los e ' +
-      'desmascarou o verdadeiro culpado. Um trabalho digno de um grande ' +
-      'detetive!'
-    : 'As evidências não bateram. O caso continua em aberto e o culpado ' +
-      'ainda está livre.';
 
-  // O banner cobre a tela inteira, como imagem de fundo em "cover".
-  // A arte fica na metade esquerda; a direita é fundo escuro, onde ficam o
-  // texto, o resumo e o botão. Os arquivos já vêm no formato de tela de
-  // celular (2,2:1), com o fundo estendido em cima e embaixo.
-  // Largura E altura explícitas (senão o Image usa o tamanho do arquivo).
+  // Um único feedback objetivo, sem duplicar títulos ou mensagens genéricas
+  const feedbackText = useMemo(() => {
+    const solution = crimeCase?.summarySolution?.trim();
+    if (solution) {
+      if (outOfTokensDefeat) {
+        return `Seus tokens se esgotaram antes da acusação final. ${solution}`;
+      }
+      return solution;
+    }
+
+    if (isVictory) {
+      return 'Você reuniu as contradições e desmascarou o verdadeiro culpado.';
+    }
+    if (outOfTokensDefeat) {
+      return 'Seus tokens se esgotaram antes da acusação final e o culpado escapou.';
+    }
+    return 'As evidências não bateram e o verdadeiro culpado escapou.';
+  }, [crimeCase?.summarySolution, isVictory, outOfTokensDefeat]);
+
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const bannerSize = useMemo(() => {
@@ -74,8 +101,30 @@ export default function ResultScreen({
     return { width: Math.round(width), height: Math.round(width / aspect) };
   }, [banner, screenWidth, screenHeight]);
 
-  const handleReturnToHome = () => {
-    navigation.reset('HomeScreen');
+  const handleReturnToHome = async () => {
+    if (isBusy) {
+      return;
+    }
+    setIsBusy('home');
+    try {
+      await clearCase();
+      navigation.reset('HomeScreen');
+    } finally {
+      setIsBusy(null);
+    }
+  };
+
+  const handlePlayAnotherCase = async () => {
+    if (isBusy) {
+      return;
+    }
+    setIsBusy('new_case');
+    try {
+      await startNewCase();
+      navigation.reset('BriefingScreen');
+    } finally {
+      setIsBusy(null);
+    }
   };
 
   return (
@@ -94,13 +143,13 @@ export default function ResultScreen({
         accessibilityIgnoresInvertColors={true}
       />
 
-      {/* Metade direita: resultado, resumo e botão */}
+      {/* Metade direita: resultado limpo, feedback único e ações */}
       <View
         style={[
           styles.panel,
           {
-            paddingTop: 12 + insets.top,
-            paddingBottom: 12 + insets.bottom,
+            paddingTop: 14 + insets.top,
+            paddingBottom: 14 + insets.bottom,
             marginRight: insets.right,
           },
         ]}
@@ -108,23 +157,53 @@ export default function ResultScreen({
         <View
           style={styles.iconRow}
           accessible={true}
-          accessibilityLabel={`${titleText} ${stampText}. ${feedbackMessage}`}
+          accessibilityLabel={`${titleText}. ${feedbackText}`}
         >
-          <View style={styles.iconLine} />
-          <View style={styles.iconCircle}>
-            <Text style={styles.iconText}>{isVictory ? '✓' : '✕'}</Text>
+          <View
+            style={[
+              styles.iconLine,
+              isVictory ? styles.iconLineVictory : styles.iconLineDefeat,
+            ]}
+          />
+          <View
+            style={[
+              styles.iconCircle,
+              isVictory ? styles.iconCircleVictory : styles.iconCircleDefeat,
+            ]}
+          >
+            <Text
+              style={[
+                styles.iconText,
+                isVictory ? styles.iconTextVictory : styles.iconTextDefeat,
+              ]}
+            >
+              {isVictory ? '✓' : '✕'}
+            </Text>
           </View>
-          <View style={styles.iconLine} />
+          <View
+            style={[
+              styles.iconLine,
+              isVictory ? styles.iconLineVictory : styles.iconLineDefeat,
+            ]}
+          />
         </View>
 
-        <Text style={styles.title}>{titleText}</Text>
-        <View style={styles.stamp}>
-          <Text style={styles.stampText}>{stampText}</Text>
-        </View>
-        <Text style={styles.message}>{feedbackMessage}</Text>
+        <Text
+          style={[
+            styles.title,
+            isVictory ? styles.titleVictory : styles.titleDefeat,
+          ]}
+        >
+          {titleText}
+        </Text>
 
-        <View style={styles.solutionContainer}>
-          {accusedSuspect && (
+        <View
+          style={[
+            styles.feedbackCard,
+            isVictory ? styles.feedbackCardVictory : styles.feedbackCardDefeat,
+          ]}
+        >
+          {accusedSuspect ? (
             <View style={styles.accusedRow}>
               <SuspectAvatar
                 source={accusedAvatar}
@@ -132,51 +211,70 @@ export default function ResultScreen({
                 size={28}
               />
               <Text style={styles.accusedText} numberOfLines={1}>
-                Suspeito acusado: {accusedSuspect.name}
+                Acusado: {accusedSuspect.name}
               </Text>
             </View>
-          )}
-          <Text style={styles.solutionTitle}>Resumo da Solução:</Text>
-          <ScrollView style={styles.solutionScroll}>
-            <Text style={styles.solutionText}>{crimeCase.summarySolution}</Text>
+          ) : null}
+
+          <ScrollView
+            style={styles.feedbackScroll}
+            showsVerticalScrollIndicator={true}
+          >
+            <Text style={styles.feedbackText}>{feedbackText}</Text>
           </ScrollView>
         </View>
 
-        <TouchableOpacity
-          style={styles.button}
-          {...withSound(handleReturnToHome)}
-          accessibilityRole="button"
-        >
-          <Text style={styles.buttonText}>Voltar ao início</Text>
-        </TouchableOpacity>
+        <Text style={styles.metaText}>
+          TEMPO {formatElapsedTime(elapsedTime)} • TOKENS GASTOS{' '}
+          {spentTokens ?? 0}
+        </Text>
+
+        <View style={styles.actionsRow}>
+          <GameButton
+            label="Voltar ao início"
+            variant="secondary"
+            compact={true}
+            loading={isBusy === 'home'}
+            loadingLabel="Saindo..."
+            disabled={Boolean(isBusy)}
+            onPress={handleReturnToHome}
+            style={styles.actionButton}
+          />
+
+          <GameButton
+            label="Julgar outro crime"
+            variant="primary"
+            compact={true}
+            loading={isBusy === 'new_case'}
+            loadingLabel="Gerando..."
+            disabled={Boolean(isBusy)}
+            onPress={handlePlayAnotherCase}
+            style={styles.actionButton}
+          />
+        </View>
       </View>
     </View>
   );
 }
 
-const RED = '#B3202E';
-const PAPER = '#EDE7DC';
-
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     overflow: 'hidden',
-    // mesmo tom do fundo escuro dos banners
     backgroundColor: '#040A0E',
   },
   banner: {
     position: 'absolute',
   },
-  // Coluna na metade direita, onde o banner é só fundo escuro
   panel: {
     position: 'absolute',
     top: 0,
     bottom: 0,
-    left: '57%',
+    left: '54%',
     right: '3%',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 8,
+    gap: SPACING.sm + 2,
   },
   iconRow: {
     flexDirection: 'row',
@@ -186,104 +284,108 @@ const styles = StyleSheet.create({
   iconLine: {
     width: 48,
     height: 2,
-    backgroundColor: RED,
+  },
+  iconLineVictory: {
+    backgroundColor: COLORS.paper,
+  },
+  iconLineDefeat: {
+    backgroundColor: COLORS.crimsonBright,
   },
   iconCircle: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: RED,
     alignItems: 'center',
     justifyContent: 'center',
+    ...SHADOWS.subtle,
+  },
+  iconCircleVictory: {
+    backgroundColor: COLORS.paper,
+  },
+  iconCircleDefeat: {
+    backgroundColor: COLORS.crimson,
   },
   iconText: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: 'bold',
-    color: '#FFFFFF',
+  },
+  iconTextVictory: {
+    color: COLORS.obsidian,
+  },
+  iconTextDefeat: {
+    color: COLORS.white,
   },
   title: {
-    fontFamily: 'monospace',
+    fontFamily: FONTS.titleBold,
     fontSize: 22,
-    fontWeight: 'bold',
-    letterSpacing: 1,
-    color: PAPER,
+    letterSpacing: 1.2,
     textAlign: 'center',
   },
-  // Carimbo vermelho levemente torto, como nos banners antigos
-  stamp: {
-    borderWidth: 2,
-    borderColor: RED,
-    borderRadius: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    transform: [{ rotate: '-2deg' }],
+  titleVictory: {
+    color: COLORS.paper,
   },
-  stampText: {
-    fontFamily: 'monospace',
-    fontSize: 12,
-    fontWeight: 'bold',
-    letterSpacing: 1,
-    color: RED,
+  titleDefeat: {
+    color: COLORS.crimsonSoft,
   },
-  message: {
-    fontFamily: 'monospace',
-    fontSize: 12,
-    lineHeight: 17,
-    color: '#CFC8BD',
-    textAlign: 'center',
-  },
-  // Encolhe em telas baixas; o texto longo rola
-  solutionContainer: {
+  feedbackCard: {
     alignSelf: 'stretch',
     flexShrink: 1,
-    minHeight: 64,
-    maxHeight: 120,
-    borderWidth: 1,
-    borderColor: '#3A3A3A',
-    borderRadius: 6,
-    backgroundColor: 'rgba(18, 18, 18, 0.9)',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    gap: 3,
+    minHeight: 74,
+    maxHeight: 142,
+    borderLeftWidth: 3,
+    borderRadius: RADII.md,
+    backgroundColor: 'rgba(12, 12, 13, 0.88)',
+    paddingVertical: SPACING.sm + 2,
+    paddingHorizontal: SPACING.md,
+    gap: SPACING.xs + 2,
+    ...SHADOWS.card,
+  },
+  feedbackCardVictory: {
+    borderLeftColor: COLORS.paper,
+  },
+  feedbackCardDefeat: {
+    borderLeftColor: COLORS.crimson,
   },
   accusedRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: SPACING.sm,
+    paddingBottom: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.divider,
   },
   accusedText: {
     flexShrink: 1,
+    fontFamily: FONTS.titleBold,
     fontSize: 12,
-    color: '#BBBBBB',
+    color: COLORS.white,
+    letterSpacing: 0.5,
   },
-  solutionTitle: {
-    fontSize: 13,
-    fontWeight: 'bold',
-    color: '#E0E0E0',
-  },
-  solutionScroll: {
+  feedbackScroll: {
     flexGrow: 0,
     flexShrink: 1,
   },
-  solutionText: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: '#DDDDDD',
+  feedbackText: {
+    fontFamily: FONTS.body,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: COLORS.silver,
   },
-  // Mesmo tamanho do botão "Revisar caso" da tela de suspeitos
-  button: {
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-    borderRadius: 6,
+  metaText: {
+    fontFamily: FONTS.stamp,
+    fontSize: 10,
+    color: COLORS.ash,
+    letterSpacing: 0.8,
+  },
+  actionsRow: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(30, 30, 30, 0.95)',
+    gap: SPACING.sm,
+    width: '100%',
+    marginTop: 2,
   },
-  buttonText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#FFFFFF',
+  actionButton: {
+    flex: 1,
   },
 });

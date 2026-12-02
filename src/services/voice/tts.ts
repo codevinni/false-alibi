@@ -36,12 +36,36 @@ interface SentenceOptions {
 // Identifica a fala em andamento
 let currentRun = 0;
 
+// Timer ativo da pausa entre frases (cancelado imediatamente em stopSpeaking)
+let activePauseTimer: ReturnType<typeof setTimeout> | null = null;
+let activePauseResolve: (() => void) | null = null;
+
 // Vozes reservadas para os suspeitos do caso atual (id do suspeito → identidade)
 let caseIdentities = new Map<string, VoiceIdentity>();
 let preparing: Promise<void> | null = null;
 
-const sleep = (ms: number): Promise<void> =>
-  new Promise(resolve => setTimeout(resolve, ms));
+function cancelActivePause(): void {
+  if (activePauseTimer) {
+    clearTimeout(activePauseTimer);
+    activePauseTimer = null;
+  }
+  if (activePauseResolve) {
+    const resolve = activePauseResolve;
+    activePauseResolve = null;
+    resolve();
+  }
+}
+
+const waitPause = (ms: number): Promise<void> =>
+  new Promise(resolve => {
+    cancelActivePause();
+    activePauseResolve = resolve;
+    activePauseTimer = setTimeout(() => {
+      activePauseTimer = null;
+      activePauseResolve = null;
+      resolve();
+    }, ms);
+  });
 
 let cachedVoices: InstalledVoice[] | null = null;
 
@@ -201,11 +225,20 @@ export async function speak(text: string, profile: VoiceProfile): Promise<void> 
     return;
   }
 
-  // Marca esta fala como a atual, qualquer fala anterior para sozinha
+  // Marca esta fala como a atual, qualquer fala anterior para imediatamente
   const run = ++currentRun;
+  cancelActivePause();
   await Speech.stop();
 
+  if (run !== currentRun) {
+    return;
+  }
+
   const identity = await resolveIdentity(profile);
+  if (run !== currentRun) {
+    return;
+  }
+
   const options: SentenceOptions = {
     pitch: identity.pitch,
     rate: identity.rate,
@@ -218,14 +251,15 @@ export async function speak(text: string, profile: VoiceProfile): Promise<void> 
       return;
     }
     await speakSentence(sentences[i], options);
-    // Pausa entre frases, mas não depois da última
-    if (i < sentences.length - 1) {
-      await sleep(identity.pauseMs);
+    // Pausa entre frases (interrompível imediatamente por stopSpeaking)
+    if (i < sentences.length - 1 && run === currentRun) {
+      await waitPause(identity.pauseMs);
     }
   }
 }
 
 export async function stopSpeaking(): Promise<void> {
   currentRun++;
+  cancelActivePause();
   await Speech.stop();
 }
