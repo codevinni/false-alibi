@@ -1,17 +1,14 @@
 import React from 'react';
-import {
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { mockSuspects } from '../mocks';
-import { useSoundHandler } from '../services/audio';
-import { useStaticImage, useSuspectAvatar } from '../services/media';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import GameButton from '../components/GameButton';
 import ScreenBackground from '../components/ScreenBackground';
+import ScreenHeader from '../components/ScreenHeader';
 import SuspectAvatar from '../components/SuspectAvatar';
+import { useGame } from '../context/GameContext';
 import { ScreenProps, useNavigation, useRoute } from '../navigation';
+import { useStaticImage, useSuspectAvatar } from '../services/media';
+import { COLORS, FONTS, RADII, SHADOWS, SPACING } from '../theme';
 
 export default function HistoryScreen({
   navigation: navProp,
@@ -20,12 +17,17 @@ export default function HistoryScreen({
   const contextNav = useNavigation();
   const contextRoute = useRoute<'HistoryScreen'>();
   const navigation = navProp ?? contextNav;
-  const withSound = useSoundHandler();
   const route = routeProp ?? contextRoute;
+  const insets = useSafeAreaInsets();
 
-  const suspect = route?.params?.suspect ?? mockSuspects[0];
+  const { crimeCase } = useGame();
+
+  const targetSuspectId =
+    route?.params?.suspectId ?? route?.params?.suspect?.id;
+  const suspect = crimeCase?.suspects.find(s => s.id === targetSuspectId);
+
   const messages = suspect?.interrogationHistory?.messages ?? [];
-  const avatar = useSuspectAvatar(suspect, route?.params?.crimeCase);
+  const avatar = useSuspectAvatar(suspect, crimeCase);
   const background = useStaticImage('interrogation_room');
 
   const handleGoBack = () => {
@@ -36,52 +38,133 @@ export default function HistoryScreen({
     }
   };
 
+  if (!suspect) {
+    return (
+      <ScreenBackground
+        source={background}
+        overlayOpacity={0.74}
+        style={styles.emptyContainer}
+      >
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>Histórico indisponível</Text>
+          <Text style={styles.emptyText}>
+            Não foi possível localizar o suspeito no caso atual.
+          </Text>
+          <GameButton
+            label="↩ Voltar"
+            variant="secondary"
+            compact={true}
+            onPress={handleGoBack}
+          />
+        </View>
+      </ScreenBackground>
+    );
+  }
+
+  const questionCount = messages.filter(m => m.type === 'pergunta').length;
+  const subtitle =
+    questionCount === 0
+      ? 'SEM REGISTROS'
+      : questionCount === 1
+        ? '1 PERGUNTA REGISTRADA'
+        : `${questionCount} PERGUNTAS REGISTRADAS`;
+
   return (
     <ScreenBackground
       source={background}
-      overlayOpacity={0.55}
-      style={styles.container}
+      overlayOpacity={0.68}
+      style={[
+        styles.container,
+        {
+          paddingLeft: Math.max(SPACING.lg, insets.left),
+          paddingRight: Math.max(SPACING.lg, insets.right),
+          paddingTop: Math.max(SPACING.md, insets.top),
+          paddingBottom: Math.max(SPACING.md, insets.bottom),
+        },
+      ]}
     >
-      <View style={styles.contentContainer}>
-        <View style={styles.titleRow}>
-          <SuspectAvatar source={avatar} name={suspect.name} size={56} />
-          <Text style={styles.title}>Histórico: {suspect.name}</Text>
+      <View style={styles.layoutRow}>
+        {/* Coluna esquerda: transcrição cronológica do interrogatório */}
+        <View style={styles.historyPanel}>
+          <ScreenHeader title="Histórico" subtitle={subtitle} />
+          <View style={styles.divider} />
+
+          {messages.length === 0 ? (
+            <View style={styles.emptyHistoryBox}>
+              <Text style={styles.emptyText}>
+                Não existem registros de interrogatório disponíveis para este
+                suspeito.
+              </Text>
+            </View>
+          ) : (
+            <ScrollView
+              style={styles.messagesScroll}
+              contentContainerStyle={styles.messagesContent}
+              showsVerticalScrollIndicator={true}
+            >
+              {messages.map((message, index) => {
+                const isQuestion = message.type === 'pergunta';
+                return (
+                  <View
+                    key={`${index}-${message.type}`}
+                    style={[
+                      styles.timelineItem,
+                      !isQuestion && styles.answerItem,
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.timelineDot,
+                        !isQuestion && styles.timelineDotAnswer,
+                      ]}
+                    />
+                    <View
+                      style={[
+                        styles.messageBox,
+                        isQuestion
+                          ? styles.questionBox
+                          : styles.answerBox,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.messageLabel,
+                          !isQuestion && styles.answerLabel,
+                        ]}
+                      >
+                        {isQuestion ? 'PERGUNTA • DETETIVE' : `RESPOSTA • ${suspect.name.toUpperCase()}`}
+                      </Text>
+                      <Text style={styles.messageContent}>
+                        {message.content}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })}
+            </ScrollView>
+          )}
         </View>
 
-        {messages.length === 0 ? (
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>
-              Não existem registros de interrogatório disponíveis para este
-              suspeito.
+        {/* Coluna direita: Voltar + ficha do suspeito */}
+        <View style={styles.sidebar}>
+          <GameButton
+            label="↩ Voltar"
+            variant="ghost"
+            compact={true}
+            onPress={handleGoBack}
+          />
+
+          <View style={styles.suspectDossierCard}>
+            <View style={styles.avatarBackdrop}>
+              <SuspectAvatar source={avatar} name={suspect.name} size={118} />
+            </View>
+            <Text style={styles.suspectName} numberOfLines={2}>
+              {suspect.name}
+            </Text>
+            <Text style={styles.suspectMeta}>
+              {suspect.age} ANOS • {suspect.personality.toUpperCase()}
             </Text>
           </View>
-        ) : (
-          <ScrollView
-            style={styles.messagesScroll}
-            contentContainerStyle={styles.messagesContent}
-          >
-            {messages.map((message, index) => {
-              const isQuestion = message.type === 'pergunta';
-              return (
-                <View key={`${index}-${message.type}`} style={styles.messageBox}>
-                  <Text style={styles.messageLabel}>
-                    {isQuestion ? 'PERGUNTA:' : 'RESPOSTA:'}
-                  </Text>
-                  <Text style={styles.messageContent}>{message.content}</Text>
-                </View>
-              );
-            })}
-          </ScrollView>
-        )}
-
-        <View style={styles.footerContainer}>
-          <TouchableOpacity
-            style={styles.button}
-            {...withSound(handleGoBack)}
-            accessibilityRole="button"
-          >
-            <Text style={styles.buttonText}>Voltar</Text>
-          </TouchableOpacity>
         </View>
       </View>
     </ScreenBackground>
@@ -93,42 +176,63 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#121212',
-    padding: 16,
-  },
-  contentContainer: {
-    width: '100%',
-    maxWidth: 640,
-    flex: 1,
-    borderWidth: 1,
-    borderColor: '#444444',
-    borderRadius: 6,
-    backgroundColor: 'rgba(26, 26, 26, 0.92)',
-    padding: 16,
-    alignItems: 'center',
-    gap: 12,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#F5F5F5',
-    textAlign: 'center',
+    backgroundColor: COLORS.background,
   },
   emptyContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 16,
+    padding: SPACING.xl,
+  },
+  emptyCard: {
+    maxWidth: 420,
+    width: '100%',
+    borderRadius: RADII.lg,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.crimson,
+    backgroundColor: COLORS.surfaceTranslucent,
+    padding: SPACING.xl,
+    alignItems: 'center',
+    gap: SPACING.md,
+    ...SHADOWS.card,
+  },
+  emptyTitle: {
+    fontFamily: FONTS.titleBold,
+    fontSize: 20,
+    color: COLORS.white,
+    textAlign: 'center',
+  },
+  layoutRow: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 800,
+    flexDirection: 'row',
+    gap: SPACING.lg,
+  },
+  historyPanel: {
+    flex: 1.75,
+    borderRadius: RADII.lg,
+    backgroundColor: 'rgba(12, 12, 13, 0.88)',
+    padding: SPACING.lg,
+    gap: SPACING.sm,
+    ...SHADOWS.card,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: COLORS.divider,
+  },
+  emptyHistoryBox: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: SPACING.lg,
   },
   emptyText: {
-    fontSize: 15,
-    color: '#AAAAAA',
+    fontFamily: FONTS.body,
+    fontSize: 13.5,
+    color: COLORS.ash,
     textAlign: 'center',
+    lineHeight: 20,
   },
   messagesScroll: {
     flex: 1,
@@ -136,46 +240,97 @@ const styles = StyleSheet.create({
   },
   messagesContent: {
     gap: 10,
-    paddingVertical: 4,
+    paddingVertical: 6,
+    borderLeftWidth: 1.5,
+    borderLeftColor: COLORS.divider,
+    paddingLeft: SPACING.md,
+    marginLeft: SPACING.xs,
+  },
+  timelineItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.sm,
+  },
+  answerItem: {
+    marginLeft: SPACING.md,
+  },
+  timelineDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: COLORS.silver,
+    marginTop: 12,
+  },
+  timelineDotAnswer: {
+    backgroundColor: COLORS.crimson,
   },
   messageBox: {
-    width: '100%',
-    borderWidth: 1,
-    borderColor: '#333333',
-    borderRadius: 4,
-    backgroundColor: '#222222',
+    flex: 1,
+    borderRadius: RADII.sm,
     padding: 10,
     gap: 4,
+    borderLeftWidth: 2,
+  },
+  questionBox: {
+    backgroundColor: COLORS.surface,
+    borderLeftColor: COLORS.silver,
+  },
+  answerBox: {
+    backgroundColor: COLORS.crimsonSubtle,
+    borderLeftColor: COLORS.crimson,
   },
   messageLabel: {
-    fontSize: 13,
-    fontWeight: 'bold',
-    color: '#E0E0E0',
+    fontFamily: FONTS.stamp,
+    fontSize: 10,
+    letterSpacing: 0.8,
+    color: COLORS.paper,
+  },
+  answerLabel: {
+    color: COLORS.crimsonSoft,
   },
   messageContent: {
-    fontSize: 14,
-    color: '#CCCCCC',
-    lineHeight: 20,
+    fontFamily: FONTS.body,
+    fontSize: 13,
+    color: COLORS.silver,
+    lineHeight: 19,
   },
-  footerContainer: {
+  sidebar: {
+    flex: 0.88,
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+  },
+  suspectDossierCard: {
     width: '100%',
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  button: {
-    minWidth: 160,
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-    borderRadius: 6,
+    flex: 1,
+    maxHeight: 235,
+    borderRadius: RADII.lg,
+    borderTopWidth: 2,
+    borderTopColor: COLORS.crimson,
+    backgroundColor: 'rgba(18, 18, 21, 0.90)',
+    padding: SPACING.md,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1E1E1E',
+    gap: 6,
+    ...SHADOWS.card,
   },
-  buttonText: {
+  avatarBackdrop: {
+    padding: 4,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.obsidian,
+  },
+  suspectName: {
+    fontFamily: FONTS.titleBold,
     fontSize: 15,
-    fontWeight: '600',
-    color: '#FFFFFF',
+    color: COLORS.white,
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  suspectMeta: {
+    fontFamily: FONTS.stamp,
+    fontSize: 9,
+    letterSpacing: 0.8,
+    color: COLORS.ash,
+    textAlign: 'center',
   },
 });

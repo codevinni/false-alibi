@@ -66,7 +66,7 @@ const music = {
   investigation: { source: 11 },
 } as Record<MusicTrackType, SoundAsset>;
 
-const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+const flush = () => new Promise<void>(resolve => setTimeout(() => resolve(), 0));
 
 function setup() {
   const driver = new FakeDriver();
@@ -99,7 +99,7 @@ describe('AudioService', () => {
     await service.init();
     service.playSoundEffect('new_case');
     await flush();
-    await new Promise(resolve => setTimeout(resolve, 80)); // passa o cooldown
+    await new Promise<void>(resolve => setTimeout(() => resolve(), 80)); // passa o cooldown
     service.playSoundEffect('new_case');
     await flush();
     expect(driver.handles.get(2)!.calls).toEqual(['play', 'stop', 'play']);

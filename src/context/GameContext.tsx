@@ -1,10 +1,21 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { AppState } from 'react-native';
 import { getRandomStaticCase } from '../assets/cases';
 import { aiService, INITIAL_TOKEN_BUDGET } from '../services/ai';
 import { audioService } from '../services/audio';
 import { DEFAULT_AUDIO_SETTINGS } from '../services/audio/audio.config';
 import { storageService } from '../services/storage';
 import { AppSettings, CaseType, CrimeCase, Game, GameStatus } from '../types';
+
+const ELAPSED_PERSIST_INTERVAL_SECONDS = 5;
 
 const defaultSettings: AppSettings = {
   soundSettings: DEFAULT_AUDIO_SETTINGS,
@@ -17,11 +28,12 @@ const defaultGame: Game = {
   settings: defaultSettings,
   availableTokens: INITIAL_TOKEN_BUDGET,
   spentTokens: 0,
-  startNewCase: async () => { },
+  elapsedTime: 0,
+  startNewCase: async () => {},
   askSuspect: async () => '',
   accuseSuspect: async () => false,
-  clearCase: async () => { },
-  updateSettings: async () => { },
+  clearCase: async () => {},
+  updateSettings: async () => {},
 };
 
 const GameContext = createContext<Game>(defaultGame);
@@ -37,24 +49,51 @@ function applyAudioSettings(sound: AppSettings['soundSettings']): void {
   audioService.setMuted(sound.muted);
 }
 
+function sanitizeElapsedTime(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+    return Math.floor(value);
+  }
+  return 0;
+}
+
 /**
  * Provedor global do estado do jogo.
  * Orquestra `aiService`, casos estáticos e `storageService` mantendo o estado em React.
  */
 export function GameProvider({ children }: GameProviderProps) {
-
   const [crimeCase, setCrimeCase] = useState<CrimeCase | undefined>(undefined);
   const [status, setStatus] = useState<GameStatus>('menu');
   const [settings, setSettings] = useState<AppSettings>(defaultSettings);
-  const [availableTokens, setAvailableTokens] = useState<number>(INITIAL_TOKEN_BUDGET);
+  const [availableTokens, setAvailableTokens] =
+    useState<number>(INITIAL_TOKEN_BUDGET);
   const [spentTokens, setSpentTokens] = useState<number>(0);
+  const [elapsedTime, setElapsedTime] = useState<number>(0);
+
+  const settingsRef = useRef<AppSettings>(defaultSettings);
+  const elapsedTimeRef = useRef<number>(0);
+  const caseSnapshotRef = useRef<{
+    crimeCase?: CrimeCase;
+    status: GameStatus;
+    availableTokens: number;
+    spentTokens: number;
+  }>({
+    crimeCase: undefined,
+    status: 'menu',
+    availableTokens: INITIAL_TOKEN_BUDGET,
+    spentTokens: 0,
+  });
+
+  caseSnapshotRef.current = {
+    crimeCase,
+    status,
+    availableTokens,
+    spentTokens,
+  };
 
   useEffect(() => {
-
     let mounted = true;
 
     async function hydrate() {
-
       const [savedSettings, savedCase] = await Promise.all([
         storageService.getSettings(),
         storageService.getCase(),
@@ -65,79 +104,139 @@ export function GameProvider({ children }: GameProviderProps) {
       }
 
       if (savedSettings) {
-        setSettings(savedSettings);
-        applyAudioSettings(savedSettings.soundSettings);
+        const mergedSettings: AppSettings = {
+          soundSettings: {
+            ...DEFAULT_AUDIO_SETTINGS,
+            ...savedSettings.soundSettings,
+          },
+          apiKeys: Array.isArray(savedSettings.apiKeys)
+            ? savedSettings.apiKeys
+            : [],
+        };
+        settingsRef.current = mergedSettings;
+        setSettings(mergedSettings);
+        applyAudioSettings(mergedSettings.soundSettings);
       }
 
       if (savedCase) {
+        const restoredElapsed = sanitizeElapsedTime(savedCase.elapsedTime);
+        elapsedTimeRef.current = restoredElapsed;
         setCrimeCase(savedCase.crimeCase);
         setStatus(savedCase.status);
         setAvailableTokens(savedCase.availableTokens);
         setSpentTokens(savedCase.spentTokens);
+        setElapsedTime(restoredElapsed);
         aiService.syncAvailableTokens(savedCase.availableTokens);
       }
     }
 
     hydrate();
 
-    return () => { mounted = false; };
-
+    return () => {
+      mounted = false;
+    };
   }, []);
 
-  const startNewCase = useCallback(
+  const hasActiveCase = Boolean(crimeCase);
 
-    async (preferredType?: CaseType) => {
+  // Conta o tempo de investigação em segundos apenas enquanto o caso está em andamento.
+  useEffect(() => {
+    if (status !== 'em_andamento' || !hasActiveCase) {
+      return;
+    }
 
-      let nextCase: CrimeCase;
-
-      try {
-
-        const result = await aiService.generateCase(
-          settings.apiKeys,
-          preferredType,
-        );
-
-        nextCase = result.crimeCase;
-
-      } catch {
-        nextCase = getRandomStaticCase(preferredType);
+    const persistCurrentElapsed = () => {
+      const snapshot = caseSnapshotRef.current;
+      if (!snapshot.crimeCase || snapshot.status !== 'em_andamento') {
+        return;
       }
+      storageService
+        .saveCase({
+          crimeCase: snapshot.crimeCase,
+          status: snapshot.status,
+          availableTokens: snapshot.availableTokens,
+          spentTokens: snapshot.spentTokens,
+          elapsedTime: elapsedTimeRef.current,
+        })
+        .catch(() => {});
+    };
 
-      const initialTokens = aiService.resetAvailableTokens(INITIAL_TOKEN_BUDGET);
-      const nextStatus: GameStatus = 'em_andamento';
+    const intervalId = setInterval(() => {
+      const next = elapsedTimeRef.current + 1;
+      elapsedTimeRef.current = next;
+      setElapsedTime(next);
 
-      setCrimeCase(nextCase);
-      setStatus(nextStatus);
-      setAvailableTokens(initialTokens);
-      setSpentTokens(0);
+      if (next % ELAPSED_PERSIST_INTERVAL_SECONDS === 0) {
+        persistCurrentElapsed();
+      }
+    }, 1000);
 
-      await storageService.saveCase({
-        crimeCase: nextCase,
-        status: nextStatus,
-        availableTokens: initialTokens,
-        spentTokens: 0,
-      });
-    },
-    [settings.apiKeys],
-  );
+    const appStateSubscription = AppState.addEventListener(
+      'change',
+      nextState => {
+        if (nextState !== 'active') {
+          persistCurrentElapsed();
+        }
+      },
+    );
+
+    return () => {
+      clearInterval(intervalId);
+      appStateSubscription.remove();
+    };
+  }, [status, hasActiveCase]);
+
+  const startNewCase = useCallback(async (preferredType?: CaseType) => {
+    let nextCase: CrimeCase;
+
+    try {
+      const result = await aiService.generateCase(
+        settingsRef.current.apiKeys,
+        preferredType,
+      );
+
+      nextCase = result.crimeCase;
+    } catch {
+      nextCase = getRandomStaticCase(preferredType);
+    }
+
+    const initialTokens = aiService.resetAvailableTokens(INITIAL_TOKEN_BUDGET);
+    const nextStatus: GameStatus = 'em_andamento';
+
+    elapsedTimeRef.current = 0;
+    setCrimeCase(nextCase);
+    setStatus(nextStatus);
+    setAvailableTokens(initialTokens);
+    setSpentTokens(0);
+    setElapsedTime(0);
+
+    await storageService.saveCase({
+      crimeCase: nextCase,
+      status: nextStatus,
+      availableTokens: initialTokens,
+      spentTokens: 0,
+      elapsedTime: 0,
+    });
+  }, []);
 
   const askSuspect = useCallback(
-
     async (suspectId: string, question: string): Promise<string> => {
-
-      if (!crimeCase)
+      if (!crimeCase) {
         throw new Error('Nenhum caso em andamento.');
+      }
 
-      if (availableTokens <= 0)
+      if (availableTokens <= 0) {
         throw new Error('Sem tokens disponíveis.');
+      }
 
       const suspect = crimeCase.suspects.find(s => s.id === suspectId);
 
-      if (!suspect)
+      if (!suspect) {
         throw new Error(`Suspeito "${suspectId}" não encontrado no caso.`);
+      }
 
       const { answer, tokensUsed } = await aiService.askSuspect(
-        settings.apiKeys,
+        settingsRef.current.apiKeys,
         crimeCase,
         suspect,
         question,
@@ -146,15 +245,15 @@ export function GameProvider({ children }: GameProviderProps) {
       const updatedSuspects = crimeCase.suspects.map(item =>
         item.id === suspectId
           ? {
-            ...item,
-            interrogationHistory: {
-              messages: [
-                ...(item.interrogationHistory?.messages ?? []),
-                { type: 'pergunta' as const, content: question },
-                { type: 'resposta' as const, content: answer },
-              ],
-            },
-          }
+              ...item,
+              interrogationHistory: {
+                messages: [
+                  ...(item.interrogationHistory?.messages ?? []),
+                  { type: 'pergunta' as const, content: question },
+                  { type: 'resposta' as const, content: answer },
+                ],
+              },
+            }
           : item,
       );
 
@@ -170,7 +269,8 @@ export function GameProvider({ children }: GameProviderProps) {
 
       const nextAvailableTokens = aiService.getAvailableTokens();
       const nextSpentTokens = spentTokens + tokensUsed;
-      const nextStatus: GameStatus = nextAvailableTokens <= 0 ? 'derrota' : status;
+      const nextStatus: GameStatus =
+        nextAvailableTokens <= 0 ? 'derrota' : status;
 
       setCrimeCase(updatedCase);
       setAvailableTokens(nextAvailableTokens);
@@ -182,19 +282,19 @@ export function GameProvider({ children }: GameProviderProps) {
         status: nextStatus,
         availableTokens: nextAvailableTokens,
         spentTokens: nextSpentTokens,
+        elapsedTime: elapsedTimeRef.current,
       });
 
       return answer;
     },
-    [crimeCase, availableTokens, spentTokens, status, settings.apiKeys],
+    [crimeCase, availableTokens, spentTokens, status],
   );
 
   const accuseSuspect = useCallback(
-
     async (suspectId: string): Promise<boolean> => {
-
-      if (!crimeCase)
+      if (!crimeCase) {
         throw new Error('Nenhum caso em andamento.');
+      }
 
       const isCulprit = crimeCase.culprit?.id === suspectId;
       const nextStatus: GameStatus = isCulprit ? 'vitoria' : 'derrota';
@@ -206,6 +306,7 @@ export function GameProvider({ children }: GameProviderProps) {
         status: nextStatus,
         availableTokens,
         spentTokens,
+        elapsedTime: elapsedTimeRef.current,
       });
 
       return isCulprit;
@@ -214,45 +315,64 @@ export function GameProvider({ children }: GameProviderProps) {
   );
 
   const clearCase = useCallback(async () => {
-
     const initialTokens = aiService.resetAvailableTokens(INITIAL_TOKEN_BUDGET);
 
+    elapsedTimeRef.current = 0;
     setCrimeCase(undefined);
     setStatus('menu');
     setAvailableTokens(initialTokens);
     setSpentTokens(0);
+    setElapsedTime(0);
 
     await storageService.clearCase();
-
   }, []);
 
-  const updateSettings = useCallback(
+  const updateSettings = useCallback(async (partial: Partial<AppSettings>) => {
+    const current = settingsRef.current;
+    const nextSettings: AppSettings = {
+      ...current,
+      ...partial,
+      soundSettings: partial.soundSettings
+        ? { ...current.soundSettings, ...partial.soundSettings }
+        : current.soundSettings,
+    };
 
-    async (partial: Partial<AppSettings>) => {
+    settingsRef.current = nextSettings;
+    setSettings(nextSettings);
 
-      const nextSettings: AppSettings = {
-        ...settings,
-        ...partial,
-      };
+    if (partial.soundSettings) {
+      applyAudioSettings(nextSettings.soundSettings);
+    }
 
-      setSettings(nextSettings);
-
-      if (partial.soundSettings)
-        applyAudioSettings(partial.soundSettings);
-
-      await storageService.saveSettings(nextSettings);
-    },
-    [settings],
-  );
+    await storageService.saveSettings(nextSettings);
+  }, []);
 
   const value = useMemo<Game>(
     () => ({
-      crimeCase, status, settings, availableTokens, spentTokens,
-      startNewCase, askSuspect, accuseSuspect, clearCase, updateSettings,
+      crimeCase,
+      status,
+      settings,
+      availableTokens,
+      spentTokens,
+      elapsedTime,
+      startNewCase,
+      askSuspect,
+      accuseSuspect,
+      clearCase,
+      updateSettings,
     }),
     [
-      crimeCase, status, settings, availableTokens, spentTokens,
-      startNewCase, askSuspect, accuseSuspect, clearCase, updateSettings,
+      crimeCase,
+      status,
+      settings,
+      availableTokens,
+      spentTokens,
+      elapsedTime,
+      startNewCase,
+      askSuspect,
+      accuseSuspect,
+      clearCase,
+      updateSettings,
     ],
   );
 

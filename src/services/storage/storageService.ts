@@ -8,6 +8,7 @@ export interface StoredCaseState {
   status: GameStatus;
   availableTokens: number;
   spentTokens: number;
+  elapsedTime?: number;
 }
 
 interface AsyncStorageLike {

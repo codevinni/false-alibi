@@ -9,15 +9,15 @@ import {
 } from 'react-native';
 import { useGame } from '../context/GameContext';
 import { INITIAL_TOKEN_BUDGET } from '../services/ai';
+import { COLORS, FONTS } from '../theme';
 
 interface TokenCounterProps {
   style?: StyleProp<ViewStyle>;
 }
 
-// Mesmas cores dos carimbos e textos da tela de resultado
-const RED = '#B3202E';
-const RED_TEXT = '#E06B73';
-const PAPER = '#EDE7DC';
+const RED = COLORS.crimsonBright;
+const RED_TEXT = COLORS.crimsonSoft;
+const PAPER = COLORS.paper;
 
 // Com essa porcentagem ou menos, o contador fica em alerta (vermelho)
 const LOW_PERCENT = 10;
@@ -90,18 +90,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
-  // Trilho escuro com borda, como os painéis do jogo
+  // Trilho escuro limpo (sem borda pesada)
   track: {
     width: 132,
-    height: 14,
-    padding: 3,
-    borderRadius: 7,
-    borderWidth: 1,
-    borderColor: 'rgba(237, 231, 220, 0.3)',
-    backgroundColor: 'rgba(10, 8, 7, 0.85)',
+    height: 12,
+    padding: 2,
+    borderRadius: 6,
+    backgroundColor: 'rgba(12, 12, 13, 0.85)',
   },
   trackLow: {
-    borderColor: RED,
+    backgroundColor: 'rgba(129, 29, 44, 0.35)',
   },
   fill: {
     height: '100%',
@@ -117,13 +115,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.25)',
   },
   percent: {
-    fontFamily: 'monospace',
-    fontSize: 9,
-    fontWeight: 'bold',
+    fontFamily: FONTS.stamp,
+    fontSize: 10,
     letterSpacing: 1,
     color: PAPER,
     // Legível sobre qualquer parte do fundo
-    textShadowColor: '#000000',
+    textShadowColor: COLORS.black,
     textShadowRadius: 4,
   },
   percentLow: {
