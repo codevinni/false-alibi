@@ -28,7 +28,6 @@ interface DialogueBoxProps {
 }
 
 /**
- * Caixa de diálogo inferior estilo visual novel / dossiê noir.
  * Suporta textos curtos e longos com rolagem, identificação de quem fala,
  * controle de TTS e botão explícito de avanço.
  */
@@ -145,8 +144,8 @@ export default function DialogueBox({
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    minHeight: 112,
-    maxHeight: 146,
+    minHeight: 136,
+    maxHeight: 176,
     borderRadius: RADII.lg,
     borderTopWidth: 3,
     backgroundColor: 'rgba(12, 12, 13, 0.94)',

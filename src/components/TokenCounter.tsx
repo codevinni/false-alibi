@@ -89,7 +89,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
-  // Trilho escuro limpo (sem borda pesada)
   track: {
     width: 132,
     height: 12,

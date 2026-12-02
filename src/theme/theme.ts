@@ -2,7 +2,6 @@ import { StyleSheet } from 'react-native';
 
 /**
  * Paleta oficial do Moodboard False Alibi + tokens semânticos.
- * Prioriza profundidade tonal (camadas escuras + acento vinho) em vez de bordas pesadas.
  */
 export const COLORS = {
   // Paleta oficial do Moodboard
@@ -27,7 +26,7 @@ export const COLORS = {
   danger: '#EF5350',
   dangerSoft: '#EF9A9A',
 
-  // Tokens semânticos (superfícies e divisores sutis sem excesso de bordas)
+  // Tokens semânticos
   background: '#0C0C0D',
   surface: '#171719',
   surfaceElevated: '#1F1F23',
@@ -46,7 +45,6 @@ export const COLORS = {
 
 /**
  * Nomes exatos das fontes TTF instaladas (compatíveis com Android e iOS).
- * Nota: não combine `fontWeight: 'bold'` com famílias que já são Bold.
  */
 export const FONTS = {
   title: 'PlayfairDisplaySC-Regular',

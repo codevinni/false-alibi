@@ -40,6 +40,28 @@ function buildInitialSlots(apiKeys: string[]): ApiKeySlot[] {
   });
 }
 
+function formatApiKeyError(rawError?: string): string {
+  const normalized = (rawError ?? '').toLowerCase().trim();
+
+  if (!normalized) {
+    return 'Chave inválida.';
+  }
+
+  if (normalized.includes('vazia')) {
+    return 'Chave vazia.';
+  }
+
+  if (normalized.includes('abort') || normalized.includes('timeout')) {
+    return 'Tempo limite excedido ao validar a chave.';
+  }
+
+  if (normalized.includes('network') || normalized.includes('fetch')) {
+    return 'Sem conexão para validar a chave.';
+  }
+
+  return 'Chave inválida.';
+}
+
 const playClick = () => audioService.playSoundEffect('button_click');
 
 export default function SettingsScreen({
@@ -107,7 +129,7 @@ export default function SettingsScreen({
         return {
           ...slot,
           status: 'invalid',
-          error: result.error ?? 'Chave inválida.',
+          error: formatApiKeyError(result.error),
         };
       }),
     );

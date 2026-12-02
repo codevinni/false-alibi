@@ -35,12 +35,57 @@ type DialoguePhase =
 
 type Notice = { text: string; isError: boolean } | null;
 
-const DETECTIVE_VOICE_PROFILE: VoiceProfile = {
-  id: 'detective-investigator',
-  gender: 'masculino',
-  personality: 'calmo',
-  age: 42,
-};
+/**
+ * Converte erros técnicos da camada  em mensagens imersivas.
+ */
+function formatInterrogationError(error: unknown, suspectName: string): string {
+  const raw = (error instanceof Error ? error.message : String(error ?? ''))
+    .toLowerCase()
+    .trim();
+
+  if (
+    raw.includes('nenhuma chave') ||
+    raw.includes('api key') ||
+    raw.includes('api_key')
+  ) {
+    return 'A linha de comunicação da delegacia não está configurada. Verifique suas chaves nas Configurações antes de continuar o interrogatório.';
+  }
+
+  if (raw.includes('sem tokens') || raw.includes('sanidade')) {
+    return 'Sua sanidade se esgotou. Você não consegue mais conduzir o interrogatório.';
+  }
+
+  if (
+    raw.includes('tempo limite') ||
+    raw.includes('timeout') ||
+    raw.includes('abort')
+  ) {
+    return `${suspectName} hesitou por tempo demais e desconversou. Tente fazer a pergunta novamente.`;
+  }
+
+  if (
+    raw.includes('vazia') ||
+    raw.includes('json') ||
+    raw.includes('unexpected token') ||
+    raw.includes('syntax')
+  ) {
+    return `${suspectName} murmurou algo incompreensível e evitou responder. Tente perguntar de outra forma.`;
+  }
+
+  if (
+    raw.includes('network') ||
+    raw.includes('fetch') ||
+    raw.includes('http') ||
+    raw.includes('quota') ||
+    raw.includes('429') ||
+    raw.includes('falha ao chamar') ||
+    raw.includes('gemini')
+  ) {
+    return `Houve uma interferência na sala de interrogatório e o depoimento de ${suspectName} se perdeu. Verifique sua conexão ou as chaves nas Configurações e tente novamente.`;
+  }
+
+  return `${suspectName} se fechou em silêncio e não respondeu à sua pergunta. Tente novamente em instantes.`;
+}
 
 export default function InterrogationScreen({
   navigation: navProp,
@@ -215,19 +260,16 @@ export default function InterrogationScreen({
   }, [phase, questionPages, answerPages, pageIndex]);
 
   const activeVoiceProfile = useMemo<VoiceProfile | null>(() => {
-    if (phase === 'detective_turn') {
-      return DETECTIVE_VOICE_PROFILE;
-    }
     if (phase === 'suspect_turn') {
       return suspectVoiceProfile;
     }
     return null;
   }, [phase, suspectVoiceProfile]);
 
-  // Sincronização automática do TTS com a fala atualmente exibida (sem auto-avanço)
+  // Sincronização automática do TTS apenas para a fala do suspeito (sem auto-avanço)
   useEffect(() => {
     if (
-      (phase !== 'detective_turn' && phase !== 'suspect_turn') ||
+      phase !== 'suspect_turn' ||
       !activeDialogueText ||
       !activeVoiceProfile
     ) {
@@ -291,7 +333,6 @@ export default function InterrogationScreen({
 
       pendingReplyRef.current = rPages;
 
-      // Se o jogador já avançou além da fala do detetive e está aguardando, abre a resposta
       if (phaseRef.current === 'waiting_reply') {
         setAnswerPages(rPages);
         setPageIndex(0);
@@ -301,8 +342,7 @@ export default function InterrogationScreen({
       if (requestSessionRef.current !== sessionId) {
         return;
       }
-      const errText =
-        error instanceof Error ? error.message : String(error);
+      const errText = formatInterrogationError(error, suspect.name);
       pendingErrorRef.current = errText;
       if (phaseRef.current === 'waiting_reply') {
         setQuestionInput(lastSubmittedQuestionRef.current);
@@ -318,6 +358,11 @@ export default function InterrogationScreen({
 
   const handleSendText = () => {
     submitQuestion(questionInput);
+  };
+
+  const handleClearInput = () => {
+    setQuestionInput('');
+    setNotice(null);
   };
 
   // Opção de áudio (STT): transcreve e exibe no campo para o jogador confirmar/enviar
@@ -350,8 +395,11 @@ export default function InterrogationScreen({
         text: 'Pergunta transcrita. Confira o texto e toque em "Enviar".',
         isError: false,
       });
-    } catch (error) {
-      setNotice({ text: `Erro: ${String(error)}`, isError: true });
+    } catch {
+      setNotice({
+        text: 'Não foi possível captar sua voz. Tente novamente ou digite a pergunta.',
+        isError: true,
+      });
     } finally {
       resumeMusicAfterStt();
       setIsRecording(false);
@@ -491,7 +539,7 @@ export default function InterrogationScreen({
     inputStatusText = notice.text;
   } else if (outOfTokens) {
     inputStatusText =
-      'Seus tokens acabaram: não é possível fazer novas perguntas.';
+      'Sua sanidade acabou: não é possível fazer novas perguntas.';
   }
 
   const sendDisabled =
@@ -657,6 +705,17 @@ export default function InterrogationScreen({
                     onSubmitEditing={handleSendText}
                   />
 
+                  {questionInput.length > 0 && !isRecording && !outOfTokens ? (
+                    <TouchableOpacity
+                      style={styles.clearButton}
+                      {...withSound(handleClearInput)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Limpar pergunta"
+                    >
+                      <Text style={styles.clearButtonText}>✕ Limpar</Text>
+                    </TouchableOpacity>
+                  ) : null}
+
                   <TouchableOpacity
                     style={[
                       styles.sendButton,
@@ -682,8 +741,6 @@ export default function InterrogationScreen({
               totalPages={questionPages.length}
               actionLabel="Avançar ›"
               onAction={handleAdvanceDialogue}
-              isSpeaking={isSpeaking}
-              onToggleSpeech={handleToggleSpeech}
             />
           ) : null}
 
@@ -878,6 +935,19 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 13,
     color: COLORS.white,
+  },
+  clearButton: {
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.surfaceElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clearButtonText: {
+    fontFamily: FONTS.bodyBold,
+    fontSize: 12,
+    color: COLORS.silver,
   },
   sendButton: {
     ...COMMON_STYLES.primaryButton,
