@@ -30,7 +30,7 @@ interface GameButtonProps {
 }
 
 /**
- * Botão padronizado do False Alibi (estética noir sem excesso de bordas).
+ * Botão padronizado do False Alibi.
  */
 export default function GameButton({
   label,

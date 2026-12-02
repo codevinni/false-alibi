@@ -10,7 +10,7 @@ interface ScreenHeaderProps {
 }
 
 /**
- * Cabeçalho padronizado com marcação lateral vinho e tipografia do moodboard.
+ * Cabeçalho padronizado.
  */
 export default function ScreenHeader({
   title,

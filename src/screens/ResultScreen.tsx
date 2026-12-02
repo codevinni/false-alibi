@@ -12,6 +12,7 @@ import GameButton from '../components/GameButton';
 import SuspectAvatar from '../components/SuspectAvatar';
 import { useGame } from '../context/GameContext';
 import { ScreenProps, useNavigation, useRoute } from '../navigation';
+import { INITIAL_TOKEN_BUDGET } from '../services/ai';
 import {
   useBackgroundMusic,
   useSoundEffectOnMount,
@@ -24,6 +25,14 @@ function formatElapsedTime(totalSeconds: number): string {
   const minutes = Math.floor(safeSeconds / 60);
   const seconds = safeSeconds % 60;
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+function getRemainingSanityPercent(availableTokens: number): number {
+  if (availableTokens <= 0) {
+    return 0;
+  }
+  const percent = Math.floor((availableTokens / INITIAL_TOKEN_BUDGET) * 100);
+  return Math.min(100, Math.max(1, percent));
 }
 
 export default function ResultScreen({
@@ -39,7 +48,6 @@ export default function ResultScreen({
     crimeCase,
     status,
     availableTokens,
-    spentTokens,
     elapsedTime,
     clearCase,
     startNewCase,
@@ -72,12 +80,14 @@ export default function ResultScreen({
 
   const titleText = isVictory ? 'CASO SOLUCIONADO!' : 'DERROTA!';
 
+  const remainingSanity = getRemainingSanityPercent(availableTokens ?? 0);
+
   // Um único feedback objetivo, sem duplicar títulos ou mensagens genéricas
   const feedbackText = useMemo(() => {
     const solution = crimeCase?.summarySolution?.trim();
     if (solution) {
       if (outOfTokensDefeat) {
-        return `Seus tokens se esgotaram antes da acusação final. ${solution}`;
+        return `Sua sanidade se esgotou antes da acusação final. ${solution}`;
       }
       return solution;
     }
@@ -86,7 +96,7 @@ export default function ResultScreen({
       return 'Você reuniu as contradições e desmascarou o verdadeiro culpado.';
     }
     if (outOfTokensDefeat) {
-      return 'Seus tokens se esgotaram antes da acusação final e o culpado escapou.';
+      return 'Sua sanidade se esgotou antes da acusação final e o culpado escapou.';
     }
     return 'As evidências não bateram e o verdadeiro culpado escapou.';
   }, [crimeCase?.summarySolution, isVictory, outOfTokensDefeat]);
@@ -225,8 +235,7 @@ export default function ResultScreen({
         </View>
 
         <Text style={styles.metaText}>
-          TEMPO {formatElapsedTime(elapsedTime)} • TOKENS GASTOS{' '}
-          {spentTokens ?? 0}
+          TEMPO {formatElapsedTime(elapsedTime)} • SANIDADE {remainingSanity}%
         </Text>
 
         <View style={styles.actionsRow}>

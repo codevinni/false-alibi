@@ -122,7 +122,7 @@ describe('Fluxo de diálogo, turnos e interrupção imediata de TTS', () => {
       await gameRef.startNewCase();
     });
 
-    // Envia pergunta -> entra no turno do Detetive e inicia TTS da pergunta
+    // Envia pergunta -> entra no turno do Detetive sem disparar TTS
     await act(async () => {
       renderer.root
         .findByType(TextInput)
@@ -136,12 +136,9 @@ describe('Fluxo de diálogo, turnos e interrupção imediata de TTS', () => {
     expect(hasText(renderer.root, 'Onde você estava durante o apagão?')).toBe(
       true,
     );
-    // Não pode exibir a resposta simultaneamente nem avançar automaticamente após o TTS resolver
+    // Não pode exibir a resposta simultaneamente nem reproduzir áudio para a fala do Detetive
     expect(hasText(renderer.root, 'escritório')).toBe(false);
-    expect(speakSpy).toHaveBeenCalledWith(
-      'Onde você estava durante o apagão?',
-      expect.objectContaining({ id: 'detective-investigator' }),
-    );
+    expect(speakSpy).not.toHaveBeenCalled();
 
     const stopsBeforeAdvance = stopSpy.mock.calls.length;
 
@@ -262,6 +259,65 @@ describe('Fluxo de diálogo, turnos e interrupção imediata de TTS', () => {
     expect(
       hasText(renderer.root, 'Apenas ouvi passos apressados no corredor.'),
     ).toBe(true);
+
+    await act(async () => {
+      renderer.unmount();
+    });
+  });
+
+  test('converte erros técnicos na resposta do suspeito em mensagem coerente com o jogo', async () => {
+    jest.spyOn(voiceService, 'speak').mockResolvedValue(undefined);
+    jest.spyOn(voiceService, 'stopSpeaking').mockResolvedValue(undefined);
+    jest
+      .spyOn(aiService, 'askSuspect')
+      .mockRejectedValueOnce(new Error('Erro HTTP 429 na API Gemini.'));
+
+    let gameRef!: Game;
+    function Harness() {
+      gameRef = useGame();
+      const suspect = gameRef.crimeCase?.suspects[0];
+      if (!suspect) {
+        return null;
+      }
+      return (
+        <InterrogationScreen
+          route={{
+            name: 'InterrogationScreen',
+            params: { suspectId: suspect.id },
+          }}
+        />
+      );
+    }
+
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = ReactTestRenderer.create(
+        <GameProvider>
+          <Harness />
+        </GameProvider>,
+      );
+    });
+    await act(async () => {
+      await gameRef.startNewCase();
+    });
+
+    await act(async () => {
+      renderer.root
+        .findByType(TextInput)
+        .props.onChangeText('Por que você mentiu sobre o horário?');
+    });
+    await act(async () => {
+      await findButtonByText(renderer.root, 'Enviar').props.onPress();
+    });
+    await act(async () => {
+      findButtonByText(renderer.root, 'Avançar ›').props.onPress();
+    });
+
+    expect(hasText(renderer.root, 'Erro HTTP 429')).toBe(false);
+    expect(hasText(renderer.root, 'API Gemini')).toBe(false);
+    expect(hasText(renderer.root, 'interferência na sala de interrogatório')).toBe(
+      true,
+    );
 
     await act(async () => {
       renderer.unmount();

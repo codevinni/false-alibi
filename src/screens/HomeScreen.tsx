@@ -7,7 +7,7 @@ import { useGame } from '../context/GameContext';
 import { ScreenProps, useNavigation } from '../navigation';
 import { useBackgroundMusic } from '../services/audio';
 import { useStaticImage } from '../services/media';
-import { COLORS, FONTS, RADII, SHADOWS, SPACING } from '../theme';
+import { COLORS, FONTS, SPACING } from '../theme';
 
 export default function HomeScreen({
   navigation: navProp,
@@ -20,7 +20,7 @@ export default function HomeScreen({
   const [isStarting, setIsStarting] = useState(false);
 
   useBackgroundMusic('main_theme');
-  // O detetive ocupa a metade esquerda de home_background; o menu permanece à direita.
+  // Logo à esquerda (topo) e menu sem bordas centralizado verticalmente à direita.
   const background = useStaticImage('home_background');
   const logo = useStaticImage('logo');
 
@@ -60,59 +60,60 @@ export default function HomeScreen({
   return (
     <ScreenBackground
       source={background}
-      overlayOpacity={0.14}
+      overlayOpacity={0.28}
       style={[
         styles.container,
         {
-          paddingRight: Math.max(24, insets.right + 16),
-          paddingTop: Math.max(12, insets.top),
-          paddingBottom: Math.max(12, insets.bottom),
+          paddingLeft: Math.max(16, insets.left + 10),
+          paddingRight: Math.max(36, insets.right + 28),
+          paddingTop: Math.max(16, insets.top + 8),
+          paddingBottom: Math.max(16, insets.bottom + 8),
         },
       ]}
     >
-      <View style={styles.menuPanel}>
-        <View style={styles.headerContainer}>
-          <Image
-            source={logo}
-            style={styles.logo}
-            resizeMode="contain"
-            accessibilityLabel="False Alibi"
-          />
-          <Text style={styles.tagline}>Arquivo Confidencial</Text>
-          {hasSavedGame && crimeCase ? (
-            <Text style={styles.activeCaseHint} numberOfLines={1}>
-              Em aberto: {crimeCase.title}
-            </Text>
-          ) : null}
-        </View>
+      <View style={styles.brandColumn}>
+        <Image
+          source={logo}
+          style={styles.logo}
+          resizeMode="contain"
+          accessibilityLabel="False Alibi"
+        />
+      </View>
 
+      <View style={styles.menuColumn}>
         <View style={styles.menuContainer}>
           {hasSavedGame && (
-            <GameButton
-              label="Continuar"
-              variant="primary"
-              onPress={handleContinue}
-              disabled={isStarting}
-              style={styles.menuButton}
-            />
+            <View style={styles.continueGroup}>
+              <GameButton
+                label="Continuar"
+                variant="ghost"
+                onPress={handleContinue}
+                disabled={isStarting}
+                style={styles.menuButton}
+                textStyle={[styles.menuButtonText, styles.continueButtonText]}
+              />
+              <Text style={styles.activeCaseHint}>● Caso em aberto</Text>
+            </View>
           )}
 
           <GameButton
             label="Novo Caso"
-            variant={hasSavedGame ? 'secondary' : 'primary'}
+            variant="ghost"
             onPress={handleNewCase}
             loading={isStarting}
             loadingLabel="Gerando caso..."
             disabled={isStarting}
             style={styles.menuButton}
+            textStyle={styles.menuButtonText}
           />
 
           <GameButton
             label="Configurações"
-            variant="secondary"
+            variant="ghost"
             onPress={handleSettings}
             disabled={isStarting}
             style={styles.menuButton}
+            textStyle={styles.menuButtonText}
           />
 
           <GameButton
@@ -121,6 +122,7 @@ export default function HomeScreen({
             onPress={handleExit}
             disabled={isStarting}
             style={styles.menuButton}
+            textStyle={styles.menuButtonText}
           />
         </View>
       </View>
@@ -131,52 +133,65 @@ export default function HomeScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
-    alignItems: 'flex-end',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'stretch',
     backgroundColor: COLORS.background,
   },
-  menuPanel: {
-    width: '36%',
-    minWidth: 260,
-    maxWidth: 340,
-    alignItems: 'center',
-    paddingVertical: SPACING.lg,
-    paddingHorizontal: SPACING.xl,
-    borderRadius: RADII.lg,
-    borderLeftWidth: 3,
-    borderLeftColor: COLORS.crimson,
-    backgroundColor: 'rgba(12, 12, 13, 0.84)',
-    ...SHADOWS.card,
-  },
-  headerContainer: {
-    marginBottom: SPACING.md,
-    alignItems: 'center',
-    width: '100%',
+  brandColumn: {
+    alignItems: 'flex-start',
+    justifyContent: 'flex-start',
+    maxWidth: '42%',
+    paddingTop: SPACING.lg,
   },
   logo: {
-    width: 204,
-    height: 120,
+    width: 168,
+    height: 99,
   },
-  tagline: {
-    fontFamily: FONTS.script,
-    fontSize: 20,
-    color: COLORS.paper,
-    marginTop: -6,
+  continueGroup: {
+    alignItems: 'flex-end',
   },
   activeCaseHint: {
     fontFamily: FONTS.stamp,
-    fontSize: 10,
+    fontSize: 9.5,
     letterSpacing: 0.6,
-    color: COLORS.crimsonSoft,
-    marginTop: 4,
-    textAlign: 'center',
+    color: COLORS.crimsonBright,
+    marginTop: -4,
+    paddingRight: 4,
+    textAlign: 'right',
+    textShadowColor: COLORS.black,
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
+  },
+  menuColumn: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'flex-end',
   },
   menuContainer: {
-    width: '100%',
-    alignItems: 'center',
-    gap: 10,
+    alignItems: 'flex-end',
+    gap: SPACING.sm,
   },
   menuButton: {
-    width: '100%',
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    paddingHorizontal: 4,
+    paddingVertical: 8,
+    alignItems: 'flex-end',
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  menuButtonText: {
+    fontFamily: FONTS.titleBold,
+    fontSize: 25,
+    letterSpacing: 1.3,
+    color: COLORS.white,
+    textAlign: 'right',
+    textShadowColor: COLORS.black,
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 6,
+  },
+  continueButtonText: {
+    color: COLORS.crimsonBright,
   },
 });

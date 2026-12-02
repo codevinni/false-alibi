@@ -15,8 +15,6 @@ interface ScreenBackgroundProps {
   source: ImageSourcePropType;
   // Escurecimento sobre a imagem (0 a 1) para o texto ficar legível
   overlayOpacity?: number;
-  // Estilo do CONTEÚDO (padding, alinhamento...). A imagem sempre cobre a
-  // tela inteira, independentemente do padding passado aqui.
   style?: StyleProp<ViewStyle>;
   children?: React.ReactNode;
 }
@@ -25,9 +23,7 @@ interface ScreenBackgroundProps {
  * Fundo de tela com imagem em "cover" e uma camada escura por cima.
  *
  * A imagem recebe largura e altura em PIXELS, medidas da própria área
- * (onLayout). Porcentagens não servem aqui: em elementos posicionados de
- * forma absoluta, o React Native calcula "100%" descontando o padding do pai,
- * e a imagem ficava menor que a tela (e ampliada) nas telas com margens.
+ * (onLayout). 
  */
 export default function ScreenBackground({
   source,
