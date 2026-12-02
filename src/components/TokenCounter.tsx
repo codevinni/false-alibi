@@ -38,8 +38,7 @@ function getRemainingPercent(availableTokens: number): number {
 }
 
 /**
- * HUD de tokens: barra que esvazia conforme os tokens são gastos,
- * com a porcentagem restante logo abaixo
+ * HUD de tokens: barra que esvazia conforme os tokens são gastos, com a porcentagem restante logo abaixo
  * Lê availableTokens do estado do jogo, sem fazer alterações
  */
 export default function TokenCounter({ style }: TokenCounterProps) {
@@ -67,7 +66,7 @@ export default function TokenCounter({ style }: TokenCounterProps) {
     <View
       style={[styles.container, style]}
       accessible={true}
-      accessibilityLabel={`Tokens restantes: ${percent}%`}
+      accessibilityLabel={`Sanidade restante: ${percent}%`}
     >
       <View style={[styles.track, isLow && styles.trackLow]}>
         <Animated.View
@@ -79,7 +78,7 @@ export default function TokenCounter({ style }: TokenCounterProps) {
       </View>
 
       <Text style={[styles.percent, isLow && styles.percentLow]}>
-        TOKENS: {percent}%
+        SANIDADE: {percent}%
       </Text>
     </View>
   );
