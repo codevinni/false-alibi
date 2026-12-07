@@ -51,10 +51,12 @@ a {
 .hero {
     position: relative;
     min-height: 100vh;
+    min-height: 100svh;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 4rem 1.5rem;
+    /* Espaço extra embaixo para o "Investigar ↓" não cobrir os botões */
+    padding: 4rem 1.5rem 7rem;
     text-align: center;
     overflow: hidden;
 }
@@ -628,6 +630,36 @@ footer {
     .btn {
         min-width: 0;
         width: 100%;
+    }
+
+    /* Topo mais compacto para o "Investigar ↓" caber na primeira tela */
+    .hero {
+        padding: 1.25rem 1.5rem 5.25rem;
+    }
+
+    .scroll-down {
+        bottom: 0.5rem;
+    }
+
+    .stamp,
+    .hero-logo {
+        margin-bottom: 1rem;
+    }
+
+    .hero-logo {
+        width: min(520px, 60%);
+    }
+
+    .subtitle {
+        margin-bottom: 0.75rem;
+    }
+
+    .hero-text {
+        margin-bottom: 1.5rem;
+    }
+
+    .hero-actions {
+        gap: 0.75rem;
     }
 }
 
