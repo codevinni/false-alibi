@@ -491,7 +491,13 @@ h3 {
     box-shadow: 0 0 40px rgba(193, 18, 31, 0.15);
 }
 
+.video-container:has(video) {
+    aspect-ratio: 848 / 392;
+    background: #000;
+}
+
 .video-container iframe,
+.video-container video,
 .video-placeholder {
     position: absolute;
     inset: 0;
